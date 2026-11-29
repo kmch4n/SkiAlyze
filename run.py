@@ -32,7 +32,7 @@ import sys
 
 from src.skisense import process_image, process_video
 from src.skisense.backends import AVAILABLE_BACKENDS
-from src.skisense.main import VideoOutputError
+from src.skisense.errors import SkiSenseError
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
@@ -82,14 +82,17 @@ if __name__ == "__main__":
             parser.error("--image cannot be combined with --fast")
         if args.target_mode is not None:
             parser.error("--image cannot be combined with --target-mode")
-        process_image(
-            image_file=args.input_file,
-            pose_backend_name=args.pose_backend,
-        )
-    else:
-        if args.high and args.fast:
-            parser.error("--high cannot be combined with --fast")
-        try:
+    elif args.high and args.fast:
+        parser.error("--high cannot be combined with --fast")
+
+    # Exit codes: docs/spec/output-and-failure-semantics.md §3.2 (Issue #24).
+    try:
+        if args.image:
+            process_image(
+                image_file=args.input_file,
+                pose_backend_name=args.pose_backend,
+            )
+        else:
             process_video(
                 video_file=args.input_file,
                 high_precision=args.high,
@@ -97,6 +100,8 @@ if __name__ == "__main__":
                 target_mode=args.target_mode,
                 pose_backend_name=args.pose_backend,
             )
-        except VideoOutputError:
-            # The cause is already logged by process_video.
-            sys.exit(1)
+    except SkiSenseError as exc:
+        # The cause is already logged by the pipeline.
+        sys.exit(exc.exit_code)
+    except KeyboardInterrupt:
+        sys.exit(130)

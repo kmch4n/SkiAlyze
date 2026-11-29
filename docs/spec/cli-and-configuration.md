@@ -18,7 +18,14 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
 | `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; constructor errors still possible |
 
-Argument combinations forbidden by the CLI are rejected with `argparse.parser.error` (exit code 2). A `VideoOutputError` (the annotated video could not be produced) exits with code 1 ([output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract)). Other execution-time failures are handled inconsistently and may return without a nonzero exit code ([#24](https://github.com/kmch4n/SkiSense/issues/24)). `--high` and `--fast` are not equivalent accuracy/performance levels. Models and package imports occur even for requesting CLI help.
+Argument combinations forbidden by the CLI are rejected with `argparse.parser.error` (exit code 2). Run outcomes map to exit codes as specified in [output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) ([#24](https://github.com/kmch4n/SkiSense/issues/24)):
+
+| Exit | Outcome |
+| --- | --- |
+| 0 | Completed |
+| 1 | Invalid input, unsupported mode, output failure, or an unexpected error (with traceback) |
+| 2 | Invalid CLI arguments (argparse) |
+| 130 | Interrupted (GUI `q` or Ctrl+C) | `--high` and `--fast` are not equivalent accuracy/performance levels. Models and package imports occur even for requesting CLI help.
 
 Examples:
 

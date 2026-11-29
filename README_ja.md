@@ -49,7 +49,7 @@ python run.py --pose-backend yolo11 video.mp4    # 従来の 2D エンジン
 python run.py skier.jpg --image                  # 静止画を処理
 ```
 
-出力は `output/YYYYMMDD_HHMMSS/`（`video_pose.mp4` / `best_shot.jpg` / 入力のコピー）。
+出力は `output/YYYYMMDD_HHMMSS/`（`video_pose.mp4` / `best_shot.jpg` / 入力のコピー）。`run.py` の終了コードは、成功が 0、失敗（入力が不正、出力の書き込み失敗、想定外のエラー）が 1、引数の誤りが 2、`q` や Ctrl+C での中断が 130 である。詳細は [docs/spec/output-and-failure-semantics.md](docs/spec/output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) を参照。
 
 同じ滑走者のフレームで複数の姿勢推定モデルを比較する場合は、
 [姿勢推定モデルの比較](docs/pose_comparison.md)を参照。

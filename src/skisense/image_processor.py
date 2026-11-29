@@ -14,6 +14,7 @@ import cv2
 
 from .backends import get_backend
 from .config import DEVICE_PREFERENCE, INPUT_DIR, OUTPUT_DIR
+from .errors import InputError, OutputError
 from .main import (
     draw_bbox_on_zoomed_frame,
     draw_info_panel,
@@ -47,6 +48,19 @@ def process_image(
     if image_file is None:
         image_file = "image.jpg"
 
+    # Validate the input before loading any model (Issue #24).
+    image_path = os.path.join(INPUT_DIR, image_file)
+    if not os.path.isfile(image_path):
+        log_message(f"Error: Input image not found: {image_path}")
+        raise InputError(f"Input image not found: {image_path}")
+
+    frame = cv2.imread(image_path)
+    if frame is None:
+        log_message(f"Error: Could not decode image: {image_path}")
+        raise InputError(f"Could not decode image: {image_path}")
+
+    height, width = frame.shape[:2]
+
     device, use_gpu, device_str = resolve_device(DEVICE_PREFERENCE)
 
     if device_str == "cuda":
@@ -64,83 +78,77 @@ def process_image(
         device_str=device_str,
         backend=pose_backend_name,
     )
-
-    log_message("=" * 40)
-    log_message("Component configuration:")
-    if device_str == "cuda":
-        log_message("  - YOLO: CUDA GPU (half=True)")
-    elif device_str == "mps":
-        log_message("  - YOLO: MPS GPU (half=False)")
-    else:
-        log_message("  - YOLO: CPU")
-    log_message(f"  - Pose: {pose_backend.display_name}")
-    log_message("=" * 40)
-
-    image_path = os.path.join(INPUT_DIR, image_file)
-    if not os.path.exists(image_path):
-        log_message(f"Error: Input image not found: {image_path}")
-        return
-
-    frame = cv2.imread(image_path)
-    if frame is None:
-        log_message(f"Error: Could not decode image: {image_path}")
-        return
-
-    height, width = frame.shape[:2]
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = os.path.join(OUTPUT_DIR, timestamp)
-    os.makedirs(output_dir, exist_ok=True)
-
-    output_image_path = os.path.join(output_dir, "image_pose.jpg")
-    input_copy_path = os.path.join(output_dir, "image.jpg")
-    shutil.copy2(image_path, input_copy_path)
-
-    yolo_model = load_yolo_model(device, use_gpu)
-
-    if device_str == "cuda":
-        yolo_device, yolo_half = 0, True
-    elif device_str == "mps":
-        yolo_device, yolo_half = "mps", False
-    else:
-        yolo_device, yolo_half = "cpu", False
-
-    start_time = time.time()
-    log_message("処理を開始します")
-
-    rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
-
-    output_frame = frame.copy()
-    # Identity zoom info so drawing helpers emit absolute coordinates.
-    zoom_info = {
-        "center": (width / 2, height / 2),
-        "scale": 1.0,
-        "crop": (0, 0, width, height),
-    }
-
-    analysis = None
-    landmarks_entry = None
-
-    target_bbox = _pick_largest_bbox(rects)
-    if target_bbox is None:
-        log_message("人物が検出されませんでした。元画像のみ保存します。")
-    else:
-        draw_bbox_on_zoomed_frame(output_frame, target_bbox, zoom_info)
-        landmarks_entry, analysis = pose_backend.estimate(frame, target_bbox)
-        if landmarks_entry is not None:
-            draw_landmarks_on_zoomed_frame(
-                output_frame,
-                landmarks_entry["landmarks"],
-                landmarks_entry["bbox"],
-                zoom_info,
-                topology=landmarks_entry.get("topology", MHR_BODY),
-            )
-            draw_info_panel(output_frame, analysis)
-            log_message(f"姿勢スコア: {analysis['score']}/100")
+    try:
+        log_message("=" * 40)
+        log_message("Component configuration:")
+        if device_str == "cuda":
+            log_message("  - YOLO: CUDA GPU (half=True)")
+        elif device_str == "mps":
+            log_message("  - YOLO: MPS GPU (half=False)")
         else:
-            log_message("骨格推定に失敗しました。bbox のみ描画します。")
+            log_message("  - YOLO: CPU")
+        log_message(f"  - Pose: {pose_backend.display_name}")
+        log_message("=" * 40)
 
-    cv2.imwrite(output_image_path, output_frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_dir = os.path.join(OUTPUT_DIR, timestamp)
+        os.makedirs(output_dir, exist_ok=True)
+
+        output_image_path = os.path.join(output_dir, "image_pose.jpg")
+        input_copy_path = os.path.join(output_dir, "image.jpg")
+        try:
+            shutil.copy2(image_path, input_copy_path)
+        except OSError as exc:
+            log_message(f"Error: could not copy the input to {input_copy_path}: {exc}")
+            raise OutputError(f"Could not copy the input image: {input_copy_path}") from exc
+
+        yolo_model = load_yolo_model(device, use_gpu)
+
+        if device_str == "cuda":
+            yolo_device, yolo_half = 0, True
+        elif device_str == "mps":
+            yolo_device, yolo_half = "mps", False
+        else:
+            yolo_device, yolo_half = "cpu", False
+
+        start_time = time.time()
+        log_message("処理を開始します")
+
+        rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
+
+        output_frame = frame.copy()
+        # Identity zoom info so drawing helpers emit absolute coordinates.
+        zoom_info = {
+            "center": (width / 2, height / 2),
+            "scale": 1.0,
+            "crop": (0, 0, width, height),
+        }
+
+        target_bbox = _pick_largest_bbox(rects)
+        if target_bbox is None:
+            log_message("人物が検出されませんでした。元画像のみ保存します。")
+        else:
+            draw_bbox_on_zoomed_frame(output_frame, target_bbox, zoom_info)
+            landmarks_entry, analysis = pose_backend.estimate(frame, target_bbox)
+            if landmarks_entry is not None:
+                draw_landmarks_on_zoomed_frame(
+                    output_frame,
+                    landmarks_entry["landmarks"],
+                    landmarks_entry["bbox"],
+                    zoom_info,
+                    topology=landmarks_entry.get("topology", MHR_BODY),
+                )
+                draw_info_panel(output_frame, analysis)
+                log_message(f"姿勢スコア: {analysis['score']}/100")
+            else:
+                log_message("骨格推定に失敗しました。bbox のみ描画します。")
+
+        if not cv2.imwrite(output_image_path, output_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+            log_message(f"Error: could not write the annotated image: {output_image_path}")
+            raise OutputError(f"Could not write the annotated image: {output_image_path}")
+    finally:
+        # Close the backend on every path (Issue #24).
+        pose_backend.close()
 
     elapsed_seconds = int(time.time() - start_time)
     minutes, seconds = divmod(elapsed_seconds, 60)
@@ -148,9 +156,6 @@ def process_image(
 
     log_message(f"出力先: {output_dir}")
     log_message(f"処理が完了しました ({elapsed_str})")
-
-    pose_backend.close()
-
 
 if __name__ == "__main__":
     process_image()

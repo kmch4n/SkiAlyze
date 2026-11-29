@@ -54,7 +54,10 @@ python run.py skier.jpg --image             # process a single image
 ```
 
 Output is written to `output/YYYYMMDD_HHMMSS/` (`video_pose.mp4`,
-`best_shot.jpg`, and a copy of the input).
+`best_shot.jpg`, and a copy of the input). `run.py` exits with 0 on
+success, 1 on a failure (invalid input, output error or unexpected
+error), 2 on invalid arguments, and 130 when interrupted with `q` or
+Ctrl+C; see [docs/spec/output-and-failure-semantics.md](docs/spec/output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes).
 
 To compare pose models on the same skier frames, see
 [Pose model comparison](docs/pose_comparison.md). For example:
