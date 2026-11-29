@@ -4,22 +4,14 @@ Specification: docs/spec/video-processing.md §3.1 "Target selection contract".
 
 Contracts: VID-01, VID-03, VID-05
 """
-import importlib
-import tempfile
 import unittest
-from contextlib import ExitStack
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-import torch
 
-from src.skisense.pose_topology import COCO_17
 from src.skisense.target_selection import StickyLargestTargetSelector
 from src.skisense.zoom_tracker import ZoomTracker
-
-# The package attribute ``main`` is the function alias; load the submodule.
-skisense_main = importlib.import_module("src.skisense.main")
+from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module as skisense_main
 
 WIDTH, HEIGHT = 320, 240
 BBOX_SMALL = (20, 40, 40, 80)
@@ -49,22 +41,11 @@ def _ltrb(bbox):
     return (x, y, x + w, y + h)
 
 
-class _Landmark:
-    def __init__(self, x, y, visibility=1.0):
-        self.x, self.y, self.visibility = x, y, visibility
-
-
 def _pose(bbox, label):
     """Return an ``(entry, analysis)`` pair whose analysis is identifiable."""
-    landmarks = [_Landmark(0.5, 0.1 + 0.05 * i) for i in range(COCO_17.num_landmarks)]
-    entry = {
-        "landmarks": landmarks,
-        "bbox": bbox,
-        "detection_bbox": bbox,
-        "torso_center": (bbox[2] / 2, bbox[3] / 2),
-        "topology": COCO_17,
-    }
-    return entry, {"label": label, "score": 50}
+    entry, analysis = coco_pose(bbox, {"label": label, "score": 50})
+    entry["torso_center"] = (bbox[2] / 2, bbox[3] / 2)
+    return entry, analysis
 
 
 class StickyLargestTargetSelectorTest(unittest.TestCase):
@@ -147,40 +128,14 @@ class FastTargetChoiceTest(unittest.TestCase):
         self.assertEqual(chosen[1]["label"], "large")
 
 
-class _FakeCapture:
-    def __init__(self, frame_count):
-        self._frames = [np.zeros((HEIGHT, WIDTH, 3), np.uint8) for _ in range(frame_count)]
-
-    def isOpened(self):
-        return True
-
-    def get(self, prop):
-        cv2 = skisense_main.cv2
-        return {
-            cv2.CAP_PROP_FPS: 10.0,
-            cv2.CAP_PROP_FRAME_WIDTH: WIDTH,
-            cv2.CAP_PROP_FRAME_HEIGHT: HEIGHT,
-            cv2.CAP_PROP_FRAME_COUNT: len(self._frames),
-        }.get(prop, 0)
-
-    def read(self):
-        return (True, self._frames.pop(0)) if self._frames else (False, None)
-
-    def release(self):
-        pass
-
-
-class _FakeBackend:
-    display_name = "Fake backend"
-
-    def estimate(self, _frame, bbox, timestamp_ms=None):
-        return _pose(bbox, LABELS[bbox])
-
-    def estimate_full_frame(self, _frame):
-        return [_pose(BBOX_SMALL, "small"), _pose(BBOX_LARGE, "large")]
-
-    def close(self):
-        pass
+def _backend():
+    """Return a backend whose poses are labelled by their detection bbox."""
+    return FakeBackend(
+        estimate=lambda _frame, bbox: _pose(bbox, LABELS[bbox]),
+        estimate_full_frame=lambda _frame: [
+            _pose(BBOX_SMALL, "small"), _pose(BBOX_LARGE, "large"),
+        ],
+    )
 
 
 class ProcessVideoTargetSelectionTest(unittest.TestCase):
@@ -189,16 +144,10 @@ class ProcessVideoTargetSelectionTest(unittest.TestCase):
     FRAMES = 3
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        root = Path(self._tmp.name)
-        (root / "input").mkdir()
-        (root / "output").mkdir()
-        (root / "input" / "clip.mp4").write_bytes(b"source")
-        self.root = root
+        self.harness = PipelineHarness()
+        self.addCleanup(self.harness.cleanup)
+        self.harness.write_stub_video("clip.mp4")
         self.panels = []
-
-    def tearDown(self):
-        self._tmp.cleanup()
 
     def _run(self, target_mode, plan=None, tracker=None, fast_mode=False,
              zoom=False, detections=None):
@@ -212,26 +161,14 @@ class ProcessVideoTargetSelectionTest(unittest.TestCase):
         self.panels = []
         self.prescan = MagicMock(return_value=plan)
         self.create_tracker = MagicMock(return_value=tracker)
-        with ExitStack() as stack:
-            enter = stack.enter_context
-            enter(patch.object(skisense_main, "INPUT_DIR", str(self.root / "input")))
-            enter(patch.object(skisense_main, "OUTPUT_DIR", str(self.root / "output")))
-            enter(patch.object(skisense_main, "ZOOM_ENABLED", zoom))
-            enter(patch.object(skisense_main, "SHOW_GUI", False))
-            enter(patch.object(skisense_main, "resolve_device",
-                               return_value=(torch.device("cpu"), False, "cpu")))
-            enter(patch.object(skisense_main, "get_backend", return_value=_FakeBackend()))
-            enter(patch.object(skisense_main, "log_message"))
-            enter(patch.object(skisense_main, "load_yolo_model", return_value=object()))
-            enter(patch.object(skisense_main, "run_yolo_detection",
-                               side_effect=list(detections)))
-            enter(patch.object(skisense_main, "build_longest_track_plan", self.prescan))
-            enter(patch.object(skisense_main, "create_deepsort_tracker",
-                               self.create_tracker))
-            enter(patch.object(skisense_main, "draw_info_panel",
-                               side_effect=lambda _f, a: self.panels.append(a)))
-            enter(patch.object(skisense_main.cv2, "VideoCapture",
-                               side_effect=lambda _p: _FakeCapture(self.FRAMES)))
+        # Per-frame detections replace the harness's static detection list.
+        with self.harness.video(
+            _backend(), frame_count=self.FRAMES, zoom=zoom, width=WIDTH, height=HEIGHT,
+            run_yolo_detection=MagicMock(side_effect=list(detections)),
+            build_longest_track_plan=self.prescan,
+            create_deepsort_tracker=self.create_tracker,
+            draw_info_panel=lambda _f, a: self.panels.append(a),
+        ):
             skisense_main.process_video(
                 video_file="clip.mp4", fast_mode=fast_mode, target_mode=target_mode,
             )
