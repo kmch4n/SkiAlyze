@@ -7,6 +7,8 @@ import numpy as np
 import cv2
 from typing import Optional, Tuple, List
 
+from .target_selection import StickyLargestTargetSelector
+
 
 class ZoomTracker:
     """Tracks a selected target with immediate bbox-based zoom and centering.
@@ -49,65 +51,34 @@ class ZoomTracker:
         self.smooth_center_y: Optional[float] = None
         self.smooth_scale: Optional[float] = None
 
-        # Track selection state
-        self.main_track_id: Optional[int] = None
+        # Track selection state for the legacy ``process_frame`` path. The
+        # main pipeline owns its own selector independently of zoom (#15).
+        self._target_selector = StickyLargestTargetSelector()
 
         # Detection timeout settings
         self.detection_timeout = 30  # Frames (~1 second at 30fps)
         self.frames_since_detection = 0
         self.last_valid_target: Optional[Tuple[float, float, float]] = None  # (cx, cy, scale)
 
+    @property
+    def main_track_id(self) -> Optional[int]:
+        """Track ID chosen by the legacy ``select_main_target`` path."""
+        return self._target_selector.track_id
+
     def select_main_target(
         self,
         tracks: List,
         rects: List[Tuple[int, int, int, int]]
     ) -> Optional[Tuple[int, int, int, int]]:
-        """Select the main tracking target from detected tracks.
+        """Select the main target with the sticky ``largest`` rule.
 
-        Selection priority:
-        1. Previously tracked target (if still valid)
-        2. Largest bounding box (closest to camera)
-
-        Args:
-            tracks: List of Deep SORT Track objects
-            rects: List of bounding boxes (x, y, w, h)
+        Kept for the legacy ``process_frame`` path; delegates to
+        ``StickyLargestTargetSelector``. ``rects`` is ignored.
 
         Returns:
             Selected bounding box (x, y, w, h) or None
         """
-        confirmed_tracks = [t for t in tracks if t.is_confirmed()]
-
-        if not confirmed_tracks:
-            return None
-
-        # Try to keep tracking the same target
-        if self.main_track_id is not None:
-            for track in confirmed_tracks:
-                if track.track_id == self.main_track_id:
-                    ltrb = track.to_ltrb()
-                    return self._ltrb_to_xywh(ltrb)
-
-        # Select new target: largest bounding box
-        best_track = None
-        best_area = 0
-
-        for track in confirmed_tracks:
-            ltrb = track.to_ltrb()
-            area = (ltrb[2] - ltrb[0]) * (ltrb[3] - ltrb[1])
-            if area > best_area:
-                best_area = area
-                best_track = track
-
-        if best_track:
-            self.main_track_id = best_track.track_id
-            return self._ltrb_to_xywh(best_track.to_ltrb())
-
-        return None
-
-    def _ltrb_to_xywh(self, ltrb: Tuple[float, ...]) -> Tuple[int, int, int, int]:
-        """Convert (left, top, right, bottom) to (x, y, w, h)."""
-        l, t, r, b = ltrb
-        return (int(l), int(t), int(r - l), int(b - t))
+        return self._target_selector.select(tracks)
 
     def _scale_for_bbox(self, bbox: Tuple[int, int, int, int]) -> float:
         """Calculate zoom so the target bbox fills the configured area ratio."""
@@ -292,4 +263,4 @@ class ZoomTracker:
         self.smooth_center_x = None
         self.smooth_center_y = None
         self.smooth_scale = None
-        self.main_track_id = None
+        self._target_selector.reset()

@@ -118,7 +118,8 @@ The standard video mode follows three steps (the fast mode differs, and
 3. **Rendering** — when enabled, `ZoomTracker` applies immediate bbox-based
    dynamic crop/zoom (the smoothing configuration is not currently applied).
    The selected bbox and skeleton use `transform_point_to_zoom()`, then the
-   information panel is overlaid. Zoom-off overlay limitations: [#15](https://github.com/kmch4n/SkiSense/issues/15).
+   information panel is overlaid. Zoom changes only the crop: the same
+   person is selected and drawn with zoom on or off ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 
 Key modules: `config.py`, `pose_topology.py`, `backends/`,
 `pose_analyzer.py`, `zoom_tracker.py`, `main.py`, `image_processor.py`.

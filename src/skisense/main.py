@@ -18,6 +18,7 @@ from .config import (
 from ._logging import DEBUG, SuppressStderr
 from .backends import get_backend
 from .pose_topology import MHR_BODY, PoseTopology
+from .target_selection import StickyLargestTargetSelector
 from .zoom_tracker import ZoomTracker
 
 import inspect
@@ -558,12 +559,19 @@ def pose_result_for_bbox(
 def select_primary_fast_pose(
     pose_results: list[tuple[dict, dict]],
     target_bbox: Optional[BBox] = None,
+    require_target: bool = False,
 ) -> Optional[tuple[dict, dict]]:
-    """Select the target pose result from full-frame pose results."""
+    """Select the target pose result from full-frame pose results.
+
+    With ``require_target`` (an active ``longest`` plan), a frame without a
+    planned bbox has no target; another person is never substituted.
+    """
     if not pose_results:
         return None
     if target_bbox is not None:
         return pose_result_for_bbox(pose_results, target_bbox)
+    if require_target:
+        return None
     return max(
         pose_results,
         key=lambda item: bbox_area(item[0].get("detection_bbox")),
@@ -604,6 +612,7 @@ def process_fast_frame(
     width: int,
     height: int,
     target_bbox: Optional[BBox] = None,
+    require_target: bool = False,
 ):
     """Process one frame with full-frame pose inference only.
 
@@ -611,7 +620,7 @@ def process_fast_frame(
     calls; the backend's own full-frame path handles person localisation.
     """
     pose_results = pose_backend.estimate_full_frame(frame)
-    primary = select_primary_fast_pose(pose_results, target_bbox)
+    primary = select_primary_fast_pose(pose_results, target_bbox, require_target)
     primary_entry = primary[0] if primary is not None else None
     current_analysis = primary[1] if primary is not None else None
 
@@ -635,6 +644,43 @@ def process_fast_frame(
     draw_target_overlay(output_frame, zoom_bbox, primary_entry, zoom_info)
     draw_info_panel(output_frame, current_analysis)
     return output_frame, current_analysis
+
+
+def process_normal_frame(
+    frame,
+    pose_results: list[tuple[dict, dict]],
+    zoom_tracker,
+    width: int,
+    height: int,
+    target_bbox: Optional[BBox],
+):
+    """Render one normal-mode frame for an already selected target bbox.
+
+    The target is chosen before this call and independently of zoom, so the
+    panel, bbox and skeleton always describe the same matched pose. Zoom
+    only changes the crop.
+    """
+    target_result = pose_result_for_bbox(pose_results, target_bbox)
+    target_entry = target_result[0] if target_result is not None else None
+    analysis = target_result[1] if target_result is not None else None
+
+    if zoom_tracker is not None:
+        target_center = (
+            frame_center_from_entry(target_entry)
+            if target_entry is not None else None
+        )
+        output_frame, zoom_info = zoom_tracker.process_bbox(
+            frame,
+            target_bbox,
+            target_center,
+        )
+    else:
+        output_frame = frame.copy()
+        zoom_info = identity_zoom_info(width, height)
+
+    draw_target_overlay(output_frame, target_bbox, target_entry, zoom_info)
+    draw_info_panel(output_frame, analysis)
+    return output_frame, analysis
 
 
 def process_video(
@@ -689,7 +735,7 @@ def process_video(
     else:
         log_message("  - YOLO: CPU")
 
-    if fast_mode and target_mode == "longest" and ZOOM_ENABLED:
+    if fast_mode and target_mode == "longest":
         log_message("  - Deep SORT: first-pass target selection")
         log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
     elif fast_mode:
@@ -774,13 +820,14 @@ def process_video(
         yolo_device, yolo_half = "cpu", False
 
     yolo_model = None
-    if not fast_mode or (ZOOM_ENABLED and target_mode == "longest"):
+    if not fast_mode or target_mode == "longest":
         yolo_model = load_yolo_model(DEVICE, USE_CUDA)
 
     start_time = time.time()
     target_plan = None
     active_target_mode = target_mode
-    if ZOOM_ENABLED and target_mode == "longest":
+    # The pre-scan defines ``longest`` regardless of zoom (Issue #15).
+    if target_mode == "longest":
         log_message("主対象選択: 最長出演 track を事前解析しています")
         target_plan = build_longest_track_plan(
             video_path,
@@ -798,6 +845,7 @@ def process_video(
     tracker = None
     if not fast_mode and active_target_mode == "largest":
         tracker = create_deepsort_tracker(DEVICE_STR)
+    target_selector = StickyLargestTargetSelector()
 
     latest_pose_analysis = None
     best_score = -1
@@ -829,9 +877,9 @@ def process_video(
         pbar.update(1)
 
         if fast_mode:
+            planned = target_plan is not None and active_target_mode == "longest"
             target_bbox = (
-                target_plan.bbox_for_frame(current_frame)
-                if target_plan is not None and active_target_mode == "longest" else None
+                target_plan.bbox_for_frame(current_frame) if planned else None
             )
             output_frame, latest_pose_analysis = process_fast_frame(
                 frame,
@@ -840,6 +888,7 @@ def process_video(
                 width,
                 height,
                 target_bbox,
+                require_target=planned,
             )
         else:
             rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
@@ -857,37 +906,20 @@ def process_video(
                 if entry is not None and analysis is not None:
                     pose_results.append((entry, analysis))
 
-            output_frame = frame.copy()
-            current_pose_analysis = None
-            target_bbox = None
-            target_entry = None
-            if zoom_tracker is not None:
-                if active_target_mode == "longest" and target_plan is not None:
-                    target_bbox = target_plan.bbox_for_frame(current_frame)
-                else:
-                    target_bbox = zoom_tracker.select_main_target(tracks, rects)
-
-                target_result = pose_result_for_bbox(pose_results, target_bbox)
-                target_entry = target_result[0] if target_result is not None else None
-                current_pose_analysis = target_result[1] if target_result is not None else None
-                target_center = (
-                    frame_center_from_entry(target_entry)
-                    if target_entry is not None else None
-                )
-                output_frame, zoom_info = zoom_tracker.process_bbox(
-                    frame,
-                    target_bbox,
-                    target_center,
-                )
+            # Step 2: Select the target independently of zoom (Issue #15).
+            if active_target_mode == "longest" and target_plan is not None:
+                target_bbox = target_plan.bbox_for_frame(current_frame)
             else:
-                zoom_info = identity_zoom_info(width, height)
-                if pose_results:
-                    current_pose_analysis = pose_results[0][1]
+                target_bbox = target_selector.select(tracks)
 
-            latest_pose_analysis = current_pose_analysis
-
-            draw_target_overlay(output_frame, target_bbox, target_entry, zoom_info)
-            draw_info_panel(output_frame, latest_pose_analysis)
+            output_frame, latest_pose_analysis = process_normal_frame(
+                frame,
+                pose_results,
+                zoom_tracker,
+                width,
+                height,
+                target_bbox,
+            )
 
         if latest_pose_analysis and latest_pose_analysis['score'] > best_score:
             best_score = latest_pose_analysis['score']
