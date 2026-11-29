@@ -2,6 +2,8 @@
 
 **Status:** Observed as-is at `main@f95d68c`. **Primary code:** `run.py`, `compare.py`, `src/skisense/`.
 
+**Future direction:** The owner has selected a local Web interface. See [Web product requirements](web/product.md) and [Web architecture](web/architecture-and-api.md) for the proposed target; the architecture below remains the observed CLI implementation.
+
 ## 1. Purpose and boundary
 
 SkiSense is an offline Python computer-vision tool for reviewing a skier's posture in an image or video. It detects people, estimates a skeleton, computes selected joint-angle heuristics, renders overlays, and saves media artifacts. It is a **form-visualization and feedback tool**, not an autonomous ski-instruction system, certified biomechanical measurement device, or competition judge.
