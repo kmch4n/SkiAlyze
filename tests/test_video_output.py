@@ -5,60 +5,17 @@ pose backend are mocked, so these tests run on CPU without model weights.
 
 Contracts: OUT-01
 """
-import importlib
 import runpy
 import sys
-import tempfile
 import unittest
-from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import numpy as np
-import torch
-
 import src.skisense as skisense_pkg
+from tests.fakes import FakeBackend, PipelineHarness, video_module as skisense_main
 
-# Load the video pipeline submodule explicitly by its dotted name.
-skisense_main = importlib.import_module("src.skisense.main")
-
-WIDTH, HEIGHT, FPS = 64, 48, 10.0
 COMPLETION_MESSAGE = "処理が完了しました"
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-
-class _FakeCapture:
-    """Minimal ``cv2.VideoCapture`` replacement yielding fixed frames."""
-
-    instances: list = []
-
-    def __init__(self, frame_count: int):
-        self._frames = [
-            np.full((HEIGHT, WIDTH, 3), i * 20, dtype=np.uint8)
-            for i in range(frame_count)
-        ]
-        self.released = False
-        _FakeCapture.instances.append(self)
-
-    def isOpened(self) -> bool:
-        return True
-
-    def get(self, prop):
-        cv2 = skisense_main.cv2
-        return {
-            cv2.CAP_PROP_FPS: FPS,
-            cv2.CAP_PROP_FRAME_WIDTH: WIDTH,
-            cv2.CAP_PROP_FRAME_HEIGHT: HEIGHT,
-            cv2.CAP_PROP_FRAME_COUNT: len(self._frames),
-        }.get(prop, 0)
-
-    def read(self):
-        if self._frames:
-            return True, self._frames.pop(0)
-        return False, None
-
-    def release(self) -> None:
-        self.released = True
 
 
 class _FakeWriter:
@@ -79,63 +36,21 @@ class _FakeWriter:
         self.released = True
 
 
-class _FakeBackend:
-    """Pose backend stub that returns no poses."""
-
-    display_name = "Fake backend"
-
-    def __init__(self):
-        self.full_frame_calls = 0
-        self.closed = False
-
-    def estimate_full_frame(self, _frame):
-        self.full_frame_calls += 1
-        return []
-
-    def close(self) -> None:
-        self.closed = True
-
-
 class ProcessVideoWriterContractTest(unittest.TestCase):
     """Writer open/completion checks across the fast video path."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.input_dir = Path(self._tmp.name) / "input"
-        self.output_dir = Path(self._tmp.name) / "output"
-        self.input_dir.mkdir()
-        self.output_dir.mkdir()
-        (self.input_dir / "clip.mp4").write_bytes(b"source")
-        self.backend = _FakeBackend()
-        self.logs: list[str] = []
-        _FakeCapture.instances = []
-
-    def tearDown(self):
-        self._tmp.cleanup()
+        self.harness = PipelineHarness()
+        self.addCleanup(self.harness.cleanup)
+        self.harness.write_stub_video("clip.mp4")
+        self.backend = FakeBackend()
+        self.logs = self.harness.logs
 
     def _run(self, frame_count: int, writer_factory=None, fast_mode=True,
              target_mode="largest", zoom=False, extra_patches=None):
-        with ExitStack() as stack:
-            stack.enter_context(patch.object(skisense_main, "INPUT_DIR", str(self.input_dir)))
-            stack.enter_context(patch.object(skisense_main, "OUTPUT_DIR", str(self.output_dir)))
-            stack.enter_context(patch.object(skisense_main, "ZOOM_ENABLED", zoom))
-            for name, value in (extra_patches or {}).items():
-                stack.enter_context(patch.object(skisense_main, name, value))
-            stack.enter_context(patch.object(skisense_main, "SHOW_GUI", False))
-            stack.enter_context(patch.object(
-                skisense_main, "resolve_device",
-                return_value=(torch.device("cpu"), False, "cpu"),
-            ))
-            stack.enter_context(patch.object(
-                skisense_main, "get_backend", return_value=self.backend,
-            ))
-            stack.enter_context(patch.object(
-                skisense_main, "log_message", side_effect=self.logs.append,
-            ))
-            stack.enter_context(patch.object(
-                skisense_main.cv2, "VideoCapture",
-                side_effect=lambda _path: _FakeCapture(frame_count),
-            ))
+        # ``extra_patches`` override the harness's detector/tracker stubs.
+        with self.harness.video(self.backend, frame_count=frame_count, zoom=zoom,
+                                **(extra_patches or {})) as stack:
             if writer_factory is not None:
                 stack.enter_context(patch.object(
                     skisense_main.cv2, "VideoWriter", side_effect=writer_factory,
@@ -145,11 +60,11 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
             )
 
     def _run_dirs(self):
-        return [p for p in self.output_dir.iterdir() if p.is_dir()]
+        return self.harness.run_dirs()
 
     def _assert_released(self):
         self.assertTrue(self.backend.closed)
-        self.assertTrue(all(c.released for c in _FakeCapture.instances))
+        self.assertTrue(all(c.released for c in self.harness.captures))
 
     def test_writer_open_failure_raises_before_inference(self):
         writer = _FakeWriter(opened=False)

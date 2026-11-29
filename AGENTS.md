@@ -94,7 +94,7 @@ python run.py --pose-backend yolo11 skier.jpg --image
 python compare.py video.mp4 --frames 30,90
 python compare.py skier.jpg --models sam3d,yolo11,yolo26,rtmw3d
 
-# Unit tests (unittest, no extra framework)
+# Unit tests (unittest, no extra framework; CI: .github/workflows/unit-tests.yml)
 python -m unittest discover -s tests -v
 
 # CI static checks (.github/workflows/static-checks.yml, stdlib only)
@@ -290,8 +290,11 @@ No source inspection, static CI job or mocked unit test proves skiing-form accur
 ## Validation Expectations
 
 - Run `python -m unittest discover -s tests -v` after changing backend
-  selection, comparison, config, or docs. CI runs only the stdlib static
-  checks listed under Commands.
+  selection, comparison, config, or docs. CI runs the stdlib static
+  checks and the full suite on CPU (`.github/workflows/unit-tests.yml`,
+  mocked models, no weights). Tests must not need weights, a GPU or
+  network access; put orchestration fakes in `tests/fakes.py`
+  (`PipelineHarness`).
 - If you change pipeline behavior, run the smallest validation that
   matches the change. Check for import/runtime errors, config/path
   regressions, output file generation, and overlay placement.
