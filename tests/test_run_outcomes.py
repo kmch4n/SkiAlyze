@@ -264,6 +264,33 @@ class LongestPreScanCleanupTest(_HarnessTest):
                 self._assert_captures_released()
                 progress.close.assert_called_once_with()
 
+    def test_processing_failure_outweighs_both_cleanup_failures(self):
+        for failure in (RuntimeError("detection failed"), KeyboardInterrupt()):
+            with self.subTest(failure=type(failure).__name__):
+                self.harness.captures.clear()
+                progress = MagicMock()
+                progress.close.side_effect = RuntimeError("progress close failed")
+                capture_release = MagicMock(
+                    side_effect=RuntimeError("capture release failed")
+                )
+
+                def make_progress(*args, **kwargs):
+                    self.harness.captures[-1].release = capture_release
+                    return progress
+
+                with self.harness.video(FakeBackend()) as stack:
+                    stack.enter_context(patch.object(
+                        video_module, "tqdm", side_effect=make_progress
+                    ))
+                    stack.enter_context(patch.object(
+                        video_module, "run_yolo_detection", side_effect=failure
+                    ))
+                    with self.assertRaises(type(failure)) as ctx:
+                        self._scan()
+                self.assertIs(ctx.exception, failure)
+                progress.close.assert_called_once_with()
+                capture_release.assert_called_once_with()
+
     def test_progress_close_failure_still_releases_capture(self):
         progress = MagicMock()
         progress.close.side_effect = RuntimeError("progress close failed")

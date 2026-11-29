@@ -543,6 +543,7 @@ def build_longest_track_plan(
     """Pre-scan the video and lock onto the longest visible person track."""
     cap = cv2.VideoCapture(video_path)
     pbar = None
+    processing_error = None
     try:
         if not cap.isOpened():
             log_message(f"Warning: could not open video for target selection: {video_path}")
@@ -579,12 +580,23 @@ def build_longest_track_plan(
                 stats.update(frame_number, bbox, width, height, matched=matched)
                 bboxes_by_track.setdefault(track_id, {})[frame_number] = bbox
 
+    except BaseException as exc:
+        processing_error = exc
+        raise
     finally:
-        try:
-            if pbar is not None:
+        cleanup_error = None
+        if pbar is not None:
+            try:
                 pbar.close()
-        finally:
+            except BaseException as exc:
+                cleanup_error = exc
+        try:
             cap.release()
+        except BaseException as exc:
+            if cleanup_error is None:
+                cleanup_error = exc
+        if processing_error is None and cleanup_error is not None:
+            raise cleanup_error
 
     if not stats_by_id:
         log_message("Warning: no confirmed tracks found; falling back to largest-person target.")
