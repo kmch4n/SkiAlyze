@@ -53,6 +53,8 @@ See `docs/pose_backends.md` and `docs/pose_comparison.md`.
 - For documentation-only corrections, inspect the relevant source and update observed claims directly; do not fabricate a model test or new behavior.
 - Preserve concise, purpose-driven commits matching repository history (e.g. `[📝] Document ...`); avoid one commit per file. PR titles/descriptions and all canonical specs must be English.
 
+For Web work, start with `docs/spec/web/product.md` and the linked Web contracts. Preserve the observed CLI baseline and distinguish accepted direction from proposed requirements. Follow the ski-specific UI guidance in `docs/spec/web/review-workspace.md`; verify frame identity, missing data, and local security before claiming readiness. Do not add frontend skills or dependencies without reviewing provenance and licensing.
+
 ## Code Style
 
 - Use 4 spaces for indentation. Do not use tabs.

@@ -106,6 +106,10 @@ YOLO26 も足先ランドマークがないため、足首角度は `N/A` とな
 
 主要モジュール: `config.py` / `pose_topology.py` / `backends/` / `pose_analyzer.py` / `zoom_tracker.py` / `main.py` / `image_processor.py`。
 
+## Web UI の開発方針
+
+今後は既存の Python 解析エンジンを活用し、ローカルで動作するブラウザベースの滑走分析ツールへの発展を目指す。[Web 版の英語仕様書](docs/spec/web/product.md)を参照。現時点では未実装であり、利用可能な操作方法は上記の CLI のままである。
+
 ## 仕様書と変更管理
 
 [英語の正式仕様書](docs/spec/README.md) に、アーキテクチャ、CLI、動画・静止画、バックエンド、採点、ズーム、出力、例外系および[実装・検証対応表](docs/spec/verification-matrix.md)をまとめている。機能や仕様を変更する際は、コード変更より先に英語仕様書を更新し、受入条件を明確化する。[変更管理手順](docs/spec/change-protocol.md)および[AGENTS.md](AGENTS.md)を参照。仕様書は現行実装の記録であり、滑走技術に関する採点精度を実証したものではない。

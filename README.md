@@ -123,6 +123,10 @@ The standard video mode follows three steps (the fast mode differs, and
 Key modules: `config.py`, `pose_topology.py`, `backends/`,
 `pose_analyzer.py`, `zoom_tracker.py`, `main.py`, `image_processor.py`.
 
+## Planned local Web interface
+
+The next product direction is a local-first browser-based skiing review workspace with the existing Python inference engine. The [Web product and engineering specifications](docs/spec/web/product.md) are under review; the Web interface is not implemented yet. The CLI instructions above remain the supported workflow.
+
 ## Engineering specifications and development process
 
 The [canonical English specification suite](docs/spec/README.md) documents the system architecture, command/configuration surface, normal and fast video pipelines, still-image processing, backend data contracts, joint scoring, zoom/rendering, model comparison and output/error semantics. It includes a [code-to-evidence matrix](docs/spec/verification-matrix.md) that identifies known defects and unverified behavior.

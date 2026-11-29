@@ -34,6 +34,20 @@ This document maps important behavioral claims to ownership, existing evidence a
 | TEST-01 | Core video/zoom/scoring behavior regression coverage | `tests/`, `.github/workflows/static-checks.yml` | **Gap:** CI does not run existing model-dependent unit tests | Originally [#18](https://github.com/kmch4n/SkiSense/issues/18); **Issue currently closed despite remaining scope** |
 | PROC-01 | Specification updated **before** runtime behavior changes | `AGENTS.md`, `docs/spec/change-protocol.md`, PR template | Policy established here; manual review required | Add enforceable PR drift checks if valuable |
 
+## Web-first target traceability (not implemented)
+
+The following new contract families are proposed. Every test below is **planned / not run**; no existing static CI result verifies Web behavior. Detailed acceptance scenarios and gates live in [web/delivery-and-verification.md](web/delivery-and-verification.md).
+
+| Contract IDs | Owner specification | Planned verification |
+| --- | --- | --- |
+| WEB-P01–P09 | [Product](web/product.md) | WEB-T01–T11 as applicable; P08 follow-up, P09 research |
+| WEB-A01–A06 | [Architecture and API](web/architecture-and-api.md) | WEB-T02, T03, T07, T09–T11 |
+| WEB-D01–D05 | [Analysis data and media](web/analysis-data-and-media.md) | WEB-T01, T04–T06, T10–T11 |
+| WEB-U01–U05 | [Review workspace](web/review-workspace.md) | WEB-T04, T05, T08, T09 |
+| WEB-V01–V03 | [Delivery and verification](web/delivery-and-verification.md) | All applicable release gates; reference host and limits pending risk spikes |
+
+Existing IDs and Issue links above remain active. Resolve OUT-01, VID-01 / #15 and the shoulder-tilt defect #12 before affected Web behavior is enabled; score-validation work #19 remains distinct from UI correctness.
+
 ## Existing test commands
 
 ```bash

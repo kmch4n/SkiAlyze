@@ -36,7 +36,7 @@ Normal playback may use browser video; synchronization must use presented media 
 
 Manifest version 1 defines schema_version, run_id, asset_id, source digest, oriented dimensions, duration_us (null for still), decoded frame_count, timing basis/proxy map version, backend/model/checkpoint identifier and digest when available, resolved device, effective config, source code revision, scoring contract ID and evidence status, topology descriptor, artifact IDs and summary counts. Record software/dependency versions relevant to reproducibility. If a weight digest is unavailable record null with reason, not a fabricated digest. Persist original inference provenance even if rendering changes. Unknown schema versions are not interpreted as v1. Legacy timestamp output folders are not importable as full analyses; optionally expose them later as read-only media with no reconstructed frame data.
 
-Example record (illustrative values, not a test or actual result):
+Example record (illustrative values, not a test or actual result; illustrative score and grades are not computed from this abbreviated sample):
 ```json
 {"frame_index":42,"timestamp_us":1400000,"status":"pose_available","target":{"track_id":null,"bbox_xywh":[100,120,210,360]},"pose":{"topology":"COCO-17","points_2d_px":[{"joint":"left_knee","x":180.2,"y":350.5,"visibility":0.82}],"points_3d":null},"metrics":{"left_knee":{"value_deg":108.2,"status":"available","grade":"good","geometry":"image_2d"},"left_ankle":{"value_deg":null,"status":"unsupported","grade":null,"geometry":null}},"score":{"value":80,"valid_metric_count":5,"possible_metric_count":5,"contract_id":"legacy-heuristic-v1"},"crop_xywh":[0,0,1920,1080]}
 ```
