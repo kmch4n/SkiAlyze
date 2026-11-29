@@ -8,7 +8,7 @@
 
 For each required joint, `visibility >= threshold` is accepted. The threshold is `visibility_threshold_legs` for indices in `topology.leg_indices` and `visibility_threshold` otherwise. Missing visibility invalidates the *particular metric*, not necessarily the entire pose.
 
-For the 2D `COCO_17` topology, all angle vectors come from `(int(lm.x*width), int(lm.y*height))`. For `MHR_BODY`, knee/hip/ankle vectors use `(x3d, y3d, z3d)` when present; `_angle_point` silently falls back to 2D if a landmark has no `x3d` attribute. **Shoulder tilt is always measured in projected 2D coordinates**. The 2D coordinates are integer-truncated before angle computation.
+For the 2D `COCO_17` topology, all angle vectors come from `(int(lm.x*width), int(lm.y*height))`; a landmark with a non-finite `x` or `y` yields no 2D point (revision 3, §2.1). For `MHR_BODY`, knee/hip/ankle vectors use `(x3d, y3d, z3d)` when present; `_angle_point` silently falls back to 2D if a landmark has no `x3d` attribute. **Shoulder tilt is always measured in projected 2D coordinates**. The 2D coordinates are integer-truncated before angle computation.
 
 ## 2. Geometric definition
 
@@ -18,7 +18,19 @@ For `calculate_angle(a,b,c)`, define `u=a-b`, `v=c-b`. The returned angle at ver
 theta = degrees(arccos(clip(dot(u,v)/(norm(u)*norm(v)), -1, 1)))
 ```
 
-If either vector has zero length, the function returns `0.0`, not missing. The calculation does **not** explicitly reject NaN/Infinity. A `0.0` angle from degeneracy can be classified as bad; nonfinite values may propagate to grades rather than be excluded.
+### 2.1 Degenerate and non-finite geometry
+
+**Status:** Accepted ([#25](https://github.com/kmch4n/SkiSense/issues/25), scoring revision 3). A metric is **`N/A`**: it is excluded from the score, and the panel shows `N/A`. This applies when:
+
+- any input point is missing or has a non-finite coordinate (NaN or ±Inf), in 2D or 3D; or
+- `calculate_angle` has a zero-length vector (`u` or `v`); or
+- `calculate_horizontal_angle` has coincident shoulder points.
+
+In these cases `calculate_angle` and `calculate_horizontal_angle` return `None` instead of a number. `analyze_ski_pose` grades only finite angles.
+
+`analyze_ski_pose` no longer catches exceptions. An unexpected error, such as a malformed landmark list or a code defect, propagates to the pipeline. The pipeline reports it as an unexpected error ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes); owner decision: fail instead of silently dropping the frame). A list shorter than `topology.num_landmarks` still returns `None`.
+
+**Observed before revision 3:** a zero-length vector returned `0.0`, which was graded `Fix`. A NaN angle failed every threshold comparison and was graded `Fix`, and the panel printed `nan`. A non-finite 2D coordinate raised inside `int()`. Every exception was swallowed and returned `None`.
 
 ### Shoulder tilt
 
@@ -30,7 +42,7 @@ tilt = degrees(atan2(p1.y - p2.y, abs(p2.x - p1.x)))      # range [-90°, 90°]
 
 - **Magnitude** is the acute angle between the shoulder line and the image x axis. It does not depend on which shoulder appears on the image left. A level line reads `0°` in frontal views (the person's left shoulder appears on the image right), in back views, and in mirrored frames. If the left/right labels are swapped (a mirrored frame or a model labelling error), the magnitude is kept and only the sign inverts.
 - **Sign:** positive means `p2` (the person's **right** shoulder) is higher **on screen** than `p1` (the left shoulder). Image y increases downward, so "higher" means a smaller y. The sign is relative to the image, not to gravity: a rolled or tilted camera shifts it.
-- A vertical line (`p2.x == p1.x`) reads `±90°`. Coincident shoulder points read `0°`. Missing-data handling of degenerate geometry is tracked in [#25](https://github.com/kmch4n/SkiSense/issues/25) and is unchanged here.
+- A vertical line (`p2.x == p1.x`) reads `±90°`. Coincident or non-finite shoulder points give `N/A` (revision 3, §2.1).
 - Grading uses `abs(tilt)` (see §3), so the sign affects only the displayed value.
 
 **Observed before revision 2 (`main@1286218` and earlier):** the function returned `degrees(atan2(dy, dx))` of the directed left→right vector, with range (−180°, 180°]. When the person's left shoulder appears on the image right, which is the normal case in frontal footage, a level line read about ±180° and was graded `Over-tilt`. The docstring claim "positive = right side higher" was inverted for image coordinates.
@@ -79,15 +91,16 @@ The returned integer is the **arithmetic mean with Python `int` truncation**. Th
     "<each angle key>": {"status": "good|warning|bad|info", "label": str}
   },
   "score": int,
-  "shoulder_center": (float, float),
-  "hip_center": (float, float),
-  "torso_center": (float, float)
+  "score_version": int,            # 3 for this contract (§7)
+  "shoulder_center": (float, float) | None,
+  "hip_center": (float, float) | None,
+  "torso_center": (float, float) | None
 }
 ```
 
-The `angles` mapping stores **`0.0` for unavailable values**, so callers **must use `evaluations[key].status == 'info'`** to recognize `N/A`; a bare `0.0` is not reliable evidence of a measured angle. A too-short landmark list or an exception during analysis yields `None` (exceptions are swallowed with no diagnostic). Individual invalid joint geometry is not otherwise rejected robustly.
+The `angles` mapping stores **`0.0` for unavailable values**, so callers **must use `evaluations[key].status == 'info'`** to recognize `N/A`; a bare `0.0` is not reliable evidence of a measured angle. A too-short landmark list yields `None`. Degenerate or non-finite geometry makes only the affected metrics `N/A` (§2.1). Exceptions propagate. `score_version` identifies the scoring semantics revision (§7).
 
-`shoulder_center` and `hip_center` are averages of 2D ROI-pixel points, regardless of visibility. `torso_center` is their midpoint if both shoulders and hips are visible; otherwise hip center if both hips are visible; otherwise shoulder center. It is used as a rendering/zoom target, not a biomechanical center of mass.
+`shoulder_center` and `hip_center` are averages of 2D ROI-pixel points, regardless of visibility; a center is `None` when one of its points is non-finite. `torso_center` is their midpoint if both shoulders and hips are visible; otherwise hip center if both hips are visible; otherwise shoulder center. It is used as a rendering/zoom target, not a biomechanical center of mass.
 
 ## 6. Model comparability and interpretation
 
@@ -97,12 +110,13 @@ There is no **versioned, expert-validated scoring algorithm**, no demonstrated c
 
 ## 7. Scoring revisions and compatibility
 
-Revisions identify changes to scoring **semantics**. No output format carries a revision identifier yet. Normal runs persist no machine-readable scores, and comparison `results.json` omits scores. A formal `score_version` field is part of [#25](https://github.com/kmch4n/SkiSense/issues/25).
+Revisions identify changes to scoring **semantics**. Since revision 3, every `analyze_ski_pose` result carries `score_version` (the module constant `SCORE_VERSION`), so later consumers such as the Web store can tell revisions apart. Normal runs still persist no machine-readable scores, and comparison `results.json` omits scores.
 
 | Revision | Change | Affected outputs | Compatibility |
 | --- | --- | --- | --- |
 | 1 | Baseline at `main@f95d68c`; raw directed `atan2` shoulder angle | — | — |
 | 2 | Shoulder tilt folded to [−90°, 90°] with an image-relative sign ([#12](https://github.com/kmch4n/SkiSense/issues/12)) | `shoulder_tilt` angle, its evaluation, per-frame `score`, best-shot frame choice, rendered panel | Thresholds unchanged. Frames whose left→right shoulder vector pointed toward −x (|raw angle| > 90°) change from about ±180° and `Over-tilt` to their true tilt. The scores of those frames can rise, and `best_shot.jpg` may select a different frame. Frames with |raw angle| ≤ 90° keep their grade and score, but the displayed value's **sign inverts**: revision 1 was positive when the right shoulder was lower on screen. Revision 1 and revision 2 scores are **not comparable**. No persisted data requires migration. Roll back by restoring the revision 1 formula. |
+| 3 | Degenerate and non-finite geometry is `N/A`, exceptions propagate, and `score_version` is added ([#25](https://github.com/kmch4n/SkiSense/issues/25)) | Affected metrics, their evaluations, per-frame `score`, best-shot choice, panel text; `score_version` key | Thresholds unchanged. Frames with a zero-length vector or NaN/Inf points lose a false `Fix` grade on those metrics, so their score can rise. Coincident shoulder points previously read 0° and counted as `Good`, so those frames' scores can **fall**. Measured on identical landmarks (YOLO26, `largest`), revision 3 changed the score in 19 of 798 analyses on `IMG_4460.mp4` and 2 of 1354 on `video2.mp4`, all from coincident shoulders; the best shot was unchanged on both. A frame whose only metrics were degenerate now has no graded metric (score 0). Frames that used to raise silently now fail the run (§2.1). Revision 2 and revision 3 scores are not comparable on such frames and identical elsewhere. Roll back by restoring the revision 2 functions. |
 
 ## 8. Proposed acceptance work (not implemented)
 
