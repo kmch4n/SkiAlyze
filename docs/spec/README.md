@@ -17,8 +17,8 @@ These English documents are the authoritative **description of the current syste
 | [pose-backends-and-data-contracts.md](pose-backends-and-data-contracts.md) | Backend factories, ROI/full-frame inference, landmark and topology contracts |
 | [pose-scoring.md](pose-scoring.md) | Exact angle calculations, thresholds, missing data, score semantics |
 | [zoom-and-rendering.md](zoom-and-rendering.md) | Zoom state machine, transforms, overlays and UI rendering |
-| [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center target contract; not implemented |
-| [mobile-video-implementation-plan.md](mobile-video-implementation-plan.md) | Ordered tests and coding handoff for the new CLI render options |
+| [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center contract and branch implementation evidence |
+| [mobile-video-implementation-plan.md](mobile-video-implementation-plan.md) | Ordered tests, implementation record and remaining acceptance work |
 | [model-comparison.md](model-comparison.md) | Comparison CLI, sampling, artifact/JSON schema, interpretation |
 | [output-and-failure-semantics.md](output-and-failure-semantics.md) | Paths, generated artifacts, error paths and resource handling |
 | [verification-matrix.md](verification-matrix.md) | Requirement identifiers, implementation owners, evidence and gaps |

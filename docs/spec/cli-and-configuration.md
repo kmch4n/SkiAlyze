@@ -88,7 +88,7 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 
 `YOLO_MODEL = "yolov8x.pt"` is a fixed Python constant for person detection, **not** an environment variable. `MODEL_DIR`, `INPUT_DIR`, and `OUTPUT_DIR` derive from the repository root; they are not configurable by `.env`.
 
-**Accepted (to-be; not implemented):** The video-only `--video-format {source,portrait}` and `--center-person` options, including defaults, `--image` rejection and the absence of new `.env` keys, are defined in [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility). Do not present them as currently available in CLI help until implementation.
+**Accepted and implemented on this branch:** The video-only `--video-format {source,portrait}` and `--center-person` options, including defaults, `--image` rejection and the absence of new `.env` keys, are defined in [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility). Their CLI behavior has mocked regression tests; see the verification matrix for real-media evidence and limits.
 
 ## 5. Device resolution
 
