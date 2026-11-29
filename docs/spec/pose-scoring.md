@@ -28,7 +28,7 @@ If either vector has zero length, the function returns `0.0`, not missing. The c
 tilt = degrees(atan2(p1.y - p2.y, abs(p2.x - p1.x)))      # range [-90°, 90°]
 ```
 
-- **Magnitude** is the acute angle between the shoulder line and the image x axis. It does not depend on which shoulder appears on the image left. A level line reads `0°` in frontal views (the person's left shoulder appears on the image right), in back views, and in mirrored frames.
+- **Magnitude** is the acute angle between the shoulder line and the image x axis. It does not depend on which shoulder appears on the image left. A level line reads `0°` in frontal views (the person's left shoulder appears on the image right), in back views, and in mirrored frames. If the left/right labels are swapped (a mirrored frame or a model labelling error), the magnitude is kept and only the sign inverts.
 - **Sign:** positive means `p2` (the person's **right** shoulder) is higher **on screen** than `p1` (the left shoulder). Image y increases downward, so "higher" means a smaller y. The sign is relative to the image, not to gravity: a rolled or tilted camera shifts it.
 - A vertical line (`p2.x == p1.x`) reads `±90°`. Coincident shoulder points read `0°`. Missing-data handling of degenerate geometry is tracked in [#25](https://github.com/kmch4n/SkiSense/issues/25) and is unchanged here.
 - Grading uses `abs(tilt)` (see §3), so the sign affects only the displayed value.
@@ -102,7 +102,7 @@ Revisions identify changes to scoring **semantics**. No output format carries a 
 | Revision | Change | Affected outputs | Compatibility |
 | --- | --- | --- | --- |
 | 1 | Baseline at `main@f95d68c`; raw directed `atan2` shoulder angle | — | — |
-| 2 | Shoulder tilt folded to [−90°, 90°] with an image-relative sign ([#12](https://github.com/kmch4n/SkiSense/issues/12)) | `shoulder_tilt` angle, its evaluation, per-frame `score`, best-shot frame choice, rendered panel | Thresholds unchanged. Frames whose left→right shoulder vector pointed toward −x (|raw angle| > 90°) change from about ±180° and `Over-tilt` to their true tilt. The scores of those frames can rise, and `best_shot.jpg` may select a different frame. Revision 1 and revision 2 scores are **not comparable**. No persisted data requires migration. Roll back by restoring the revision 1 formula. |
+| 2 | Shoulder tilt folded to [−90°, 90°] with an image-relative sign ([#12](https://github.com/kmch4n/SkiSense/issues/12)) | `shoulder_tilt` angle, its evaluation, per-frame `score`, best-shot frame choice, rendered panel | Thresholds unchanged. Frames whose left→right shoulder vector pointed toward −x (|raw angle| > 90°) change from about ±180° and `Over-tilt` to their true tilt. The scores of those frames can rise, and `best_shot.jpg` may select a different frame. Frames with |raw angle| ≤ 90° keep their grade and score, but the displayed value's **sign inverts**: revision 1 was positive when the right shoulder was lower on screen. Revision 1 and revision 2 scores are **not comparable**. No persisted data requires migration. Roll back by restoring the revision 1 formula. |
 
 ## 8. Proposed acceptance work (not implemented)
 

@@ -71,7 +71,7 @@ class EvaluateShoulderTiltBoundaryTest(unittest.TestCase):
         cases = [
             (0.0, "good"), (10.0, "good"), (-10.0, "good"),
             (10.01, "warning"), (20.0, "warning"), (-20.0, "warning"),
-            (20.01, "bad"), (90.0, "bad"),
+            (20.01, "bad"), (-20.01, "bad"), (90.0, "bad"), (-90.0, "bad"),
         ]
         for angle, status in cases:
             with self.subTest(angle=angle):
@@ -107,6 +107,7 @@ class AnalyzeSkiPoseShoulderTest(unittest.TestCase):
         self.assertEqual(result["evaluations"]["shoulder_tilt"]["status"], "good")
 
     def test_frontal_and_back_views_grade_identically(self):
+        # Right shoulder slightly lower in both views: same signed angle.
         frontal = self._analyze((0.7, 0.25), (0.3, 0.26))
         back = self._analyze((0.3, 0.25), (0.7, 0.26))
         self.assertEqual(
@@ -114,9 +115,17 @@ class AnalyzeSkiPoseShoulderTest(unittest.TestCase):
             back["evaluations"]["shoulder_tilt"],
         )
         self.assertAlmostEqual(
-            abs(frontal["angles"]["shoulder_tilt"]),
-            abs(back["angles"]["shoulder_tilt"]),
+            frontal["angles"]["shoulder_tilt"],
+            back["angles"]["shoulder_tilt"],
         )
+        self.assertLess(frontal["angles"]["shoulder_tilt"], 0.0)
+
+    def test_frontal_warning_band_is_graded_tilted(self):
+        # Right shoulder about 15 degrees lower on screen in a frontal view.
+        result = self._analyze((0.7, 0.25), (0.3, 0.3036))
+        tilt = result["angles"]["shoulder_tilt"]
+        self.assertTrue(-20.0 <= tilt < -10.0, tilt)
+        self.assertEqual(result["evaluations"]["shoulder_tilt"]["status"], "warning")
 
 
 if __name__ == "__main__":
