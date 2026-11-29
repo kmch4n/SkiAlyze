@@ -36,7 +36,7 @@ This document maps important behavioral claims to ownership, existing evidence a
 
 ## Web-first target traceability (not implemented)
 
-The following new contract families are proposed. Accept individual contract slices and dependent requirements at reviewed revisions as defined in [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice); approval of the direction or scope is not acceptance of all detailed contracts. Every test below is **planned / not run**; no existing static CI result verifies Web behavior. Detailed acceptance scenarios and gates live in [web/delivery-and-verification.md](web/delivery-and-verification.md).
+The following new contract families are proposed. The [Stage 0 scope selected under owner-delegated specification choice](web/delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) guides investigation but does not mark detailed contracts Accepted or implementation-ready. Accept individual contract slices and dependent requirements at reviewed revisions as defined in [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice). Every test below is **planned / not run**; no existing static CI result verifies Web behavior. Detailed acceptance scenarios and gates live in [web/delivery-and-verification.md](web/delivery-and-verification.md).
 
 | Contract IDs | Owner specification | Planned verification |
 | --- | --- | --- |
