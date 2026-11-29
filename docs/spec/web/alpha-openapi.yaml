@@ -552,12 +552,13 @@ components:
     Capabilities:
       type: object
       additionalProperties: false
-      required: [api_version, backend, mode, target_mode, devices, media_limits, accepted_media]
+      required: [api_version, backend, mode, target_mode, longest_min_height_ratio, devices, media_limits, accepted_media]
       properties:
         api_version: { type: string, const: "1" }
         backend: { type: string, const: yolo26 }
         mode: { type: string, const: standard }
         target_mode: { type: string, const: longest }
+        longest_min_height_ratio: { type: number, const: 0.05 }
         devices:
           type: array
           minItems: 3
@@ -640,12 +641,13 @@ components:
     EffectiveRequest:
       type: object
       additionalProperties: false
-      required: [asset_id, backend, mode, target_mode, requested_device, resolved_device, model_id, visibility_threshold, leg_visibility_threshold, roi_padding]
+      required: [asset_id, backend, mode, target_mode, longest_min_height_ratio, requested_device, resolved_device, model_id, visibility_threshold, leg_visibility_threshold, roi_padding]
       properties:
         asset_id: { type: string, format: uuid }
         backend: { type: string, const: yolo26 }
         mode: { type: string, const: standard }
         target_mode: { type: string, const: longest }
+        longest_min_height_ratio: { type: number, const: 0.05 }
         requested_device: { type: string, enum: [auto, cpu, cuda] }
         resolved_device: { type: string, enum: [cpu, cuda] }
         model_id: { type: string, minLength: 1 }
@@ -672,7 +674,7 @@ components:
     Analysis:
       type: object
       additionalProperties: false
-      required: [run_id, asset_id, job, effective_request, media_preparation_id, manifest_artifact_id, playback_artifact_id, selected_track_id, multiple_people_detected]
+      required: [run_id, asset_id, job, effective_request, media_preparation_id, manifest_artifact_id, playback_artifact_id, selected_track_id, multiple_people_detected, warnings]
       properties:
         run_id: { type: string, format: uuid }
         asset_id: { type: string, format: uuid }
@@ -683,10 +685,17 @@ components:
         playback_artifact_id: { type: string, format: uuid }
         selected_track_id: { type: [integer, "null"] }
         multiple_people_detected: { type: boolean }
+        warnings:
+          type: array
+          uniqueItems: true
+          maxItems: 2
+          items: { type: string, enum: [no_eligible_target, verify_target] }
       description: >-
         Manifest and preparation IDs are non-null only after successful
         publication. The source playback artifact is available after import.
         Job state is authoritative; this object has no duplicate run-state field.
+        no_eligible_target is present exactly when a completed run has no
+        selected track; verify_target is present exactly when multiple_people_detected.
     JobState:
       type: string
       enum: [queued, running, succeeded, failed, cancelled]
@@ -792,7 +801,7 @@ components:
     RunManifest:
       type: object
       additionalProperties: false
-      required: [schema_version, run_id, asset_id, media_preparation_id, source_sha256, source_width, source_height, canonical_width, canonical_height, frame_count, duration_us, decode_policy_version, frame_map_sha256, frame_records_sha256, frame_index_sha256, model_id, model_sha256, resolved_device, effective_request, selected_track_id, multiple_people_detected, analysis_capability, scoring_contract_id, scoring_unavailable_reason, source_code_revision, software_versions, created_at]
+      required: [schema_version, run_id, asset_id, media_preparation_id, source_sha256, source_width, source_height, canonical_width, canonical_height, frame_count, duration_us, decode_policy_version, frame_map_sha256, frame_records_sha256, frame_index_sha256, model_id, model_sha256, resolved_device, effective_request, selected_track_id, multiple_people_detected, warnings, analysis_capability, scoring_contract_id, scoring_unavailable_reason, source_code_revision, software_versions, created_at]
       properties:
         schema_version: { type: integer, const: 1 }
         run_id: { type: string, format: uuid }
@@ -815,6 +824,11 @@ components:
         effective_request: { $ref: "#/components/schemas/EffectiveRequest" }
         selected_track_id: { type: [integer, "null"] }
         multiple_people_detected: { type: boolean }
+        warnings:
+          type: array
+          uniqueItems: true
+          maxItems: 2
+          items: { type: string, enum: [no_eligible_target, verify_target] }
         analysis_capability: { type: string, const: pose_geometry_only }
         scoring_contract_id: { type: "null" }
         scoring_unavailable_reason: { type: string, const: contract_pending }
@@ -826,7 +840,8 @@ components:
         created_at: { type: string, format: date-time }
       description: >-
         Persisted immutable manifest.json for a succeeded run. A missing model
-        digest or a failed file-hash validation prevents publication.
+        digest or a failed file-hash validation prevents publication. Warnings
+        follow the same selected-track and multiple-person invariants as Analysis.
     Point2D:
       type: object
       additionalProperties: false
