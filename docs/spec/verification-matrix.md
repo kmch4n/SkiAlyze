@@ -42,7 +42,7 @@ The broader Web release contract families remain Proposed. The [Windows local al
 
 | Contract IDs | Owner specification | Planned verification |
 | --- | --- | --- |
-| WEB-ALPHA-01–06 | [Accepted Windows alpha](web/alpha-implementation-contract.md), [API](web/alpha-openapi.yaml), [SQLite](web/alpha-schema.sql), [handoff](web/alpha-implementation-plan.md) | Task 1 media fixtures; Tasks 2–5 integration/GUI tests; Task 6 real-host release evidence; all pending |
+| WEB-ALPHA-01–06 | [Accepted Windows alpha](web/alpha-implementation-contract.md), [API](web/alpha-openapi.yaml), [SQLite](web/alpha-schema.sql), [handoff](web/alpha-implementation-plan.md) | Web `longest` snapshots fixed 0.05 eligibility, has no CLI `largest` fallback, and excludes coasting bboxes; boundary/target tests in Task 3 are pending. Task 1 media fixtures, Tasks 2–5 integration/GUI and Task 6 real-host release evidence are also pending; CLI #37 remains open. |
 | WEB-P01–P09 | [Product](web/product.md) | WEB-T01–T11 as applicable; P08 follow-up, P09 research |
 | WEB-A01–A06 | [Architecture and API](web/architecture-and-api.md) | WEB-T02, T03, T07, T09–T11 |
 | WEB-D01–D05 | [Analysis data and media](web/analysis-data-and-media.md) | WEB-T01, T04–T06, T10–T11 |
