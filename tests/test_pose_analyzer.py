@@ -1,6 +1,8 @@
 """Regression tests for shoulder-tilt measurement and grading (Issue #12).
 
-Contract: docs/spec/pose-scoring.md §2 "Shoulder tilt" (scoring revision 2).
+Specification: docs/spec/pose-scoring.md §2 "Shoulder tilt" (scoring revision 2).
+
+Contracts: SCORE-02
 """
 import unittest
 
