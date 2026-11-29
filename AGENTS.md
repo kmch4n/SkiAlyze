@@ -285,7 +285,6 @@ The current as-is behavior and pending validation are described in
 - Raw shoulder tilt may wrap to ~180° and be misgraded ([#12](https://github.com/kmch4n/SkiSense/issues/12)).
 - Normal video with zoom disabled omits target bbox/skeleton and changes selection ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 - `--fast --pose-backend sam3d` has no internal person detector and uses an upstream whole-image fallback ([#16](https://github.com/kmch4n/SkiSense/issues/16)).
-- Video output does not verify `VideoWriter.isOpened()` ([#17](https://github.com/kmch4n/SkiSense/issues/17)).
 - Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with PR #20. Verify coverage, not issue state.
 
 No source inspection, static CI job or mocked unit test proves skiing-form accuracy, SAM3D Windows/CUDA installation compatibility or real-video performance.

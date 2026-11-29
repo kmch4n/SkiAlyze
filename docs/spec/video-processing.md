@@ -9,7 +9,7 @@
 3. Construct the chosen pose backend **before opening/validating input**. Backend initialization may load/download weights and can fail for inaccessible SAM3D dependencies or non-CUDA device.
 4. Open `input/<video_file>` via OpenCV. An unopened capture is logged and the function returns after closing the pose backend.
 5. Read FPS, width, height and total frame count. Check FPS > 0, width > 0, height > 0; failure logs and returns. Total frame count is **not required positive**; FPS is not explicitly checked for finiteness.
-6. Create `output/YYYYMMDD_HHMMSS/`, copy input to `video.mp4`, construct a `mp4v` `VideoWriter` for original FPS and dimensions. **The writer's `isOpened()` status is not checked**.
+6. Create `output/YYYYMMDD_HHMMSS/` and construct a `mp4v` `VideoWriter` for the original FPS and dimensions. **Accepted ([#17](https://github.com/kmch4n/SkiSense/issues/17)):** check `isOpened()` immediately, **before** copying the input and before any pre-scan or inference. If the writer did not open, follow the writer-failure contract in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract). Otherwise copy the input to `video.mp4`.
 7. When enabled, construct a `ZoomTracker`; configure YOLO device/precision and load a person detector only when needed.
 8. When `target_mode=longest` and zoom is enabled, perform a full-video target-selection pre-scan; if it finds no confirmed tracks, switch active mode to `largest`.
 9. For normal video with active `largest` (including a failed `longest` pre-scan fallback), initialize Deep SORT for per-frame tracking **regardless of zoom state**. With `longest` and zoom disabled, no tracker is created. Begin the rendering loop.

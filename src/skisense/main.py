@@ -39,6 +39,10 @@ with SuppressStderr():
     from .pose_analyzer import COLORS
 
 
+class VideoOutputError(RuntimeError):
+    """Raised when the annotated video cannot be produced (Issue #17)."""
+
+
 def log_message(message: str):
     """Print timestamped log message."""
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -742,10 +746,23 @@ def process_video(
     best_shot_path = os.path.join(output_dir, "best_shot.jpg")
     input_copy_path = os.path.join(output_dir, "video.mp4")
 
-    shutil.copy2(video_path, input_copy_path)
-
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
     out = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
+    if not out.isOpened():
+        log_message(
+            "Error: could not open video writer "
+            f"(path={output_video_path}, codec=mp4v, fps={fps}, "
+            f"size={width}x{height}). Check that this OpenCV build supports "
+            "mp4v and that the output directory is writable."
+        )
+        out.release()
+        cap.release()
+        pose_backend.close()
+        if not os.listdir(output_dir):
+            os.rmdir(output_dir)
+        raise VideoOutputError(f"Could not open video writer: {output_video_path}")
+
+    shutil.copy2(video_path, input_copy_path)
 
     zoom_tracker = None
     if ZOOM_ENABLED:
@@ -800,6 +817,7 @@ def process_video(
         tracker = create_deepsort_tracker(DEVICE_STR)
 
     latest_pose_analysis = None
+    frames_written = 0
     best_score = -1
     best_frame = None
     best_frame_number = 0
@@ -895,6 +913,7 @@ def process_video(
             best_frame_number = current_frame
 
         out.write(output_frame)
+        frames_written += 1
 
         if SHOW_GUI:
             cv2.imshow("Ski Video - Pose & Tracking", output_frame)
@@ -916,14 +935,26 @@ def process_video(
     seconds = elapsed_seconds % 60
     elapsed_str = f"{minutes}分{seconds}秒" if minutes > 0 else f"{seconds}秒"
 
-    log_message(f"出力先: {output_dir}")
-    log_message(f"処理が完了しました ({elapsed_str})")
-
     cap.release()
     out.release()
     pose_backend.close()
     if SHOW_GUI:
         cv2.destroyAllWindows()
+
+    output_size = (
+        os.path.getsize(output_video_path)
+        if os.path.isfile(output_video_path) else 0
+    )
+    if frames_written == 0 or output_size == 0:
+        log_message(
+            "Error: annotated video was not produced "
+            f"(frames_written={frames_written}, file_bytes={output_size}, "
+            f"path={output_video_path})"
+        )
+        raise VideoOutputError(f"Annotated video was not produced: {output_video_path}")
+
+    log_message(f"出力先: {output_dir}")
+    log_message(f"処理が完了しました ({elapsed_str})")
 
 
 # Backward-compatible alias
