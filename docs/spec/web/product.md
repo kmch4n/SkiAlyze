@@ -1,13 +1,13 @@
 # SkiSense Web: product requirements
 
 **Direction: Accepted** (owner selected Web-first, 2026-11-29).
-**Detailed requirements: Proposed for review.** Approval of product scope and the investigation plan does not accept all implementation details; see [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
+**Detailed requirements: Proposed for review.** The [selected Stage 0 scope](delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) guides investigation but is not an Accepted implementation contract; see [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
 
 ## Purpose
 
 SkiSense is a local-first video review tool for technical skiing (kihon skiing). It helps skiers and coaches examine posture, identify frames worth discussing, and review joint-angle estimates alongside the original evidence. The footage, rather than a numerical grade, is the primary object of attention. It is neither an automated instructor nor a competition judge. A camera-plane angle is not a physical edge angle; estimated 3D joints are not motion-capture ground truth.
 
-The initial audience is a skier or coach reviewing previously recorded clips on a GPU-equipped workstation, including a user without Python or command-line experience. Development and automation users retain the CLI.
+The first installation is for the repository owner on one Windows workstation with an NVIDIA GPU. The interface must require no terminal for routine use after setup. Other skiers and coaches remain a later distribution audience; development and automation users retain the CLI. This personal-use scope does not relax media integrity, local security, or reproducibility requirements.
 
 ## Scope and priorities
 
@@ -23,7 +23,9 @@ The initial audience is a skier or coach reviewing previously recorded clips on 
 | WEB-P08 | Follow-up | Choose a tracked skier manually, review multiple clips side by side with independent time offsets, annotate/bookmark frames, and compare model outputs. |
 | WEB-P09 | Research only | Turn-phase segmentation, ski-specific calibration, 3D mesh review, scientifically validated evaluation, real-time capture. |
 
-A release is not a thin wrapper around a rendered MP4: WEB-P04 through WEB-P06 must consume independently stored frame data. An engineering alpha may temporarily expose fewer functions, but must not be labelled a complete review product.
+A release is not a thin wrapper around a rendered MP4: WEB-P04 through WEB-P06 must consume independently stored frame data. The first usable engineering alpha is a separately named milestone: one supported, single-skier video, YOLO26 standard mode, durable analysis job, ordinary playback, exact one-frame stepping and frame-aligned review of stored pose data. It is not a completed P01–P07 release. Still images, other eligible backends, timeline/candidate review, export, rename, and deletion follow in separately accepted slices before the full release. Numerical angles and scores in the alpha require the versioned scoring and missing-data contract plus the #12 regression gate; if that gate is incomplete, show pose geometry and explicit unavailable states without numerical grades.
+
+The first alpha is intended for clips with one clearly identifiable skier. If more than one person is detected, keep the automatic selection method, selected run-scoped track ID and an explicit "verify target" warning visible; draw its bbox only on frames where that target is present. The result must not claim reliable person identity. Losing the target creates a target-missing interval, never an automatic, silent switch to a different track. Manual target selection remains WEB-P08. The exact loss/reacquisition policy and test cases are in [architecture-and-api.md](architecture-and-api.md#capability-and-mode-matrix-web-a03).
 
 ## Primary workflow
 
@@ -37,7 +39,7 @@ A clip can have multiple analyses; the library must distinguish them by backend,
 
 ## Compatibility and safety
 
-The initial deployment is a single user, on a single machine, via a loopback HTTP origin. Windows with an NVIDIA GPU is the primary validation target; Linux is the development/CI target. CPU inference is supported where the selected engine supports it; macOS/MPS compatibility is a separate validation milestone. No remote access, cloud inference, accounts, telemetry, external CDN assets, payment, live streaming or native desktop shell is required. A future remote service or Tauri shell is a separate product decision, not an implied capability of the Web MVP.
+The initial deployment is a single user, on a single machine, via a loopback HTTP origin. Windows with an NVIDIA GPU is the primary validation target; Linux is the development/CI target. CPU inference is supported where the selected engine supports it; macOS/MPS compatibility and distributing an installer to other users are separate validation milestones. The initial UI locale is `ja-JP`; preserve model names and diagnostic identifiers in their original form, keep strings outside components, and defer an English UI until a later slice. No remote access, cloud inference, accounts, telemetry, external CDN assets, payment, live streaming or native desktop shell is required. A future remote service or Tauri shell is a separate product decision, not an implied capability of the Web MVP.
 
 Preserve the existing CLI grammar, .env precedence and legacy output names/semantics until an explicitly approved compatibility migration. Web-specific changes must not silently alter score thresholds or claim that scores from different models or different valid-metric sets are comparable.
 

@@ -1,9 +1,9 @@
 # Specification-to-code-to-evidence matrix
 
 **Status:** Source-inspection baseline at `main@f95d68c` (2026-11-20).
-**Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured static workflow (not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect.
+**Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured static workflow (not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect; `**Retired**` = behavior removed, row kept so the ID is never reused, and no test may declare it ([change-protocol.md §6](change-protocol.md#6-test-lifecycle)).
 
-This document maps important behavioral claims to ownership, existing evidence and remaining acceptance work; it **does not assert that all tests passed**. The named test suite is `unittest`, but the existing CI job runs Python compilation and only `test_docs_links.py`.
+This document maps important behavioral claims to ownership, existing evidence and remaining acceptance work; it **does not assert that all tests passed**. The named test suite is `unittest`, but the existing CI job runs only Python compilation and the stdlib-only `test_docs_links.py` and `test_traceability.py`.
 
 | ID | Observed contract or intended correction | Main implementation | Existing evidence / status | Follow-up |
 | --- | --- | --- | --- | --- |
@@ -31,12 +31,13 @@ This document maps important behavioral claims to ownership, existing evidence a
 | OUT-01 | Video writer should fail visibly when encoding unavailable | `main.py` | **Gap:** no `isOpened()` or export verification | [#17](https://github.com/kmch4n/SkiSense/issues/17) |
 | OUT-02 | Still-image writer, input copy, resources and exit codes | `image_processor.py`, `main.py` | Code; partial cleanup/write checks | Add exception/write-failure tests |
 | DOC-01 | Relative Markdown links are checked automatically | `tests/test_docs_links.py`, `.github/workflows/static-checks.yml` | CI configured; no runtime imports | Anchor links and drift checks not yet covered |
-| TEST-01 | Core video/zoom/scoring behavior regression coverage | `tests/`, `.github/workflows/static-checks.yml` | **Gap:** CI does not run existing model-dependent unit tests | Originally [#18](https://github.com/kmch4n/SkiSense/issues/18); **Issue currently closed despite remaining scope** |
+| TEST-01 | Core video/zoom/scoring behavior regression coverage | `tests/`, `.github/workflows/static-checks.yml` | **Gap:** CI does not run existing model-dependent unit tests | [#28](https://github.com/kmch4n/SkiSense/issues/28) (former [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with this scope unmet) |
+| TEST-02 | Test lifecycle: every test module declares existing, non-retired contract IDs; matrix test-file references exist; skips link an Issue | `tests/test_traceability.py`, `docs/spec/change-protocol.md` §6, `.github/workflows/static-checks.yml` | Unit: `tests/test_traceability.py` (stdlib only), added to the static CI job | Rules on changing tests with contracts and on temporary files rely on review |
 | PROC-01 | Specification updated **before** runtime behavior changes | `AGENTS.md`, `docs/spec/change-protocol.md`, PR template | Policy established here; manual review required | Add enforceable PR drift checks if valuable |
 
 ## Web-first target traceability (not implemented)
 
-The following new contract families are proposed. Accept individual contract slices and dependent requirements at reviewed revisions as defined in [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice); approval of the direction or scope is not acceptance of all detailed contracts. Every test below is **planned / not run**; no existing static CI result verifies Web behavior. Detailed acceptance scenarios and gates live in [web/delivery-and-verification.md](web/delivery-and-verification.md).
+The following new contract families are proposed. The [Stage 0 scope selected under owner-delegated specification choice](web/delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) guides investigation but does not mark detailed contracts Accepted or implementation-ready. Accept individual contract slices and dependent requirements at reviewed revisions as defined in [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice). Every test below is **planned / not run**; no existing static CI result verifies Web behavior. Detailed acceptance scenarios and gates live in [web/delivery-and-verification.md](web/delivery-and-verification.md).
 
 | Contract IDs | Owner specification | Planned verification |
 | --- | --- | --- |
@@ -54,13 +55,18 @@ Existing IDs and Issue links above remain active. Resolve OUT-01 and VID-01 / #1
 # Current GitHub Actions static job:
 python -m compileall -q run.py compare.py src tests
 python -m unittest discover -s tests -p 'test_docs_links.py' -v
+python -m unittest discover -s tests -p 'test_traceability.py' -v
 
 # Broader local unit suite; requires project ML dependencies:
 python -m unittest discover -s tests -v
 ```
 
+<<<<<<< HEAD
 The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, shoulder-tilt folding and its grading thresholds, plus relative Markdown links. They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
+=======
+The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, relative Markdown links, plus test-to-contract traceability (`test_traceability.py`). They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
+>>>>>>> origin/main
 
 ## Traceability maintenance
 
-When changing a contract, preserve the ID, revise its statement, specify new expected results and update its evidence status **after actual execution**. Add IDs for new public behavior; do not mark `Verified` from a mere source-code scan, CI configuration or historical Issue closure. Keep the issue state and remaining work distinct: a closed tracker item does not erase an untested requirement. See [change-protocol.md](change-protocol.md).
+When changing a contract, preserve the ID, revise its statement, specify new expected results and update its evidence status **after actual execution**. Test modules declare the IDs they protect, and retired IDs stay in the table as `**Retired**` ([change-protocol.md §6](change-protocol.md#6-test-lifecycle)). Add IDs for new public behavior; do not mark `Verified` from a mere source-code scan, CI configuration or historical Issue closure. Keep the issue state and remaining work distinct: a closed tracker item does not erase an untested requirement. See [change-protocol.md](change-protocol.md).

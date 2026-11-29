@@ -100,6 +100,7 @@ python -m unittest discover -s tests -v
 # CI static checks (.github/workflows/static-checks.yml, stdlib only)
 python -m compileall -q run.py compare.py src tests
 python -m unittest discover -s tests -p 'test_docs_links.py' -v
+python -m unittest discover -s tests -p 'test_traceability.py' -v
 
 # Install dependencies (PyTorch must be installed first, separately)
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121  # CUDA
@@ -299,3 +300,9 @@ No source inspection, static CI job or mocked unit test proves skiing-form accur
   regressions, output file generation, and overlay placement.
 - If full video inference is too heavy to run, say so explicitly and
   limit claims to what you actually checked.
+- Follow the test lifecycle in `docs/spec/change-protocol.md` §6. Every
+  test module docstring has a `Contracts: <ID>, ...` line naming rows of
+  `docs/spec/verification-matrix.md`. Update tests together with the
+  contracts they protect. Delete tests for removed behavior and mark the
+  row `**Retired**` instead of deleting it. Skips must link an Issue.
+  Tests write only to temporary directories.

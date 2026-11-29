@@ -1,4 +1,7 @@
-"""Check README/docs relative Markdown links without importing ML dependencies."""
+"""Check README/docs relative Markdown links without importing ML dependencies.
+
+Contracts: DOC-01
+"""
 from pathlib import Path
 import re
 import unittest
