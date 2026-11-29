@@ -88,6 +88,8 @@ SKISENSE_ZOOM_MAX_SCALE=5.0
 SKISENSE_TARGET_SELECTION_MODE=longest
 ```
 
+> 注: 以下の3段落は [Issue #15](https://github.com/kmch4n/SkiSense/issues/15) 修正前の記録である。#15 の修正後は、ズームは切り出し範囲だけを変え、対象選択と描画はズームの有無に左右されない。現行の仕様は [`spec/video-processing.md` §3.1](spec/video-processing.md#31-target-selection-contract) を参照。
+
 `SKISENSE_TARGET_SELECTION_MODE=longest` は原則として最長出演trackを主対象にする設定だが、現行コードでは**ズーム有効時のみ**YOLOv8x＋Deep SORTで事前走査する。通常モードではそのtrackのbboxにROI姿勢推定結果を対応付け、`--fast`では対応する全画面推論結果を選択する。ズームを無効にすると事前走査は行われず、対象人物の選択仕様も変わる（[Issue #15](https://github.com/kmch4n/SkiSense/issues/15)）。ズーム状態では対象が検出されない間、最後の位置を短時間保持し、その後中央・等倍へ戻る。
 
 通常のズーム有効モードでは、検出・追跡は複数人に対して行い、選択した主対象だけのbbox・骨格・スコアパネルを描画する。ズーム無効時の通常動画では、現行コードにbbox・骨格描画が欠落する不具合がある（#15）。高速SAM3Dについては複数人検出の保証がない（#16）。

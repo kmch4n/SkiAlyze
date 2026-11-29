@@ -19,7 +19,7 @@ Examples:
     python run.py                          # Video: default input/video.mp4
     python run.py --high                   # Video: high precision mode
     python run.py --fast                   # Video: fast mode
-    python run.py --target-mode largest    # Video: legacy largest-person zoom
+    python run.py --target-mode largest    # Video: largest-person target
     python run.py --pose-backend sam3d     # Video: 3D pose engine
     python run.py my_ski_video.mp4         # Video: specific file
     python run.py skier.jpg --image        # Image: input/skier.jpg

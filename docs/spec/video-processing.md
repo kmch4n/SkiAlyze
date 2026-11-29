@@ -1,6 +1,6 @@
 # Video processing specification
 
-**Status:** Observed as-is. **Code:** `src/skisense/main.py`, `zoom_tracker.py`, backend implementations. **Entry:** `process_video(video_file=None, high_precision=False, fast_mode=False, target_mode=None, pose_backend_name=None)`.
+**Status:** Observed as-is, except where a section is marked Accepted. **Code:** `src/skisense/main.py`, `zoom_tracker.py`, backend implementations. **Entry:** `process_video(video_file=None, high_precision=False, fast_mode=False, target_mode=None, pose_backend_name=None)`.
 
 ## 1. Run initialization
 
@@ -11,8 +11,8 @@
 5. Read FPS, width, height and total frame count. Check FPS > 0, width > 0, height > 0; failure logs and returns. Total frame count is **not required positive**; FPS is not explicitly checked for finiteness.
 6. Create `output/YYYYMMDD_HHMMSS/` and construct a `mp4v` `VideoWriter` for the original FPS and dimensions. **Accepted ([#17](https://github.com/kmch4n/SkiSense/issues/17)):** check `isOpened()` immediately, **before** copying the input and before any pre-scan or inference. If the writer did not open, follow the writer-failure contract in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract). Otherwise copy the input to `video.mp4`.
 7. When enabled, construct a `ZoomTracker`; configure YOLO device/precision and load a person detector only when needed.
-8. When `target_mode=longest` and zoom is enabled, perform a full-video target-selection pre-scan; if it finds no confirmed tracks, switch active mode to `largest`.
-9. For normal video with active `largest` (including a failed `longest` pre-scan fallback), initialize Deep SORT for per-frame tracking **regardless of zoom state**. With `longest` and zoom disabled, no tracker is created. Begin the rendering loop.
+8. When `target_mode=longest`, perform a full-video target-selection pre-scan **regardless of zoom state** (§3.1). If it finds no confirmed tracks, switch the active mode to `largest`.
+9. For normal video with active `largest` (including a failed `longest` pre-scan fallback), initialize Deep SORT for per-frame tracking regardless of zoom state. Begin the rendering loop.
 
 `high_precision=True` **only logs** a future interpolation feature. The frame iteration, sampling, output FPS and estimation behavior are unchanged ([#4](https://github.com/kmch4n/SkiSense/issues/4)).
 
@@ -32,7 +32,23 @@ Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet em
 
 `choose_longest_track` selects max of `(frames_seen, average_area, -average_center_distance)`; the selected track ID and its frame→bbox map become `TargetTrackPlan`. If no confirmed track exists, the plan is `None` and normal/fast processing falls back to `largest`. IDs from pre-scan are used only through that recorded bbox map; there is **no second-pass track-ID association** to the pre-scan tracker.
 
-This pre-scan runs **only if zoom is enabled**; the default `longest` flag does not have its intended semantics with zoom disabled ([#15](https://github.com/kmch4n/SkiSense/issues/15)). The pre-scan incurs a full separate detection/tracking pass, even in fast mode.
+The pre-scan incurs a full separate detection/tracking pass, even in fast mode and with zoom disabled.
+
+**Observed before [#15](https://github.com/kmch4n/SkiSense/issues/15) (`main@1286218` and earlier):** the pre-scan ran only if zoom was enabled, so `longest` lost its meaning with zoom disabled.
+
+### 3.1 Target selection contract
+
+**Status:** Accepted ([#15](https://github.com/kmch4n/SkiSense/issues/15)). Zoom controls only the crop. It never changes **which** person is selected, and it never suppresses that person's overlay.
+
+| Active mode | Normal video | Fast video |
+| --- | --- | --- |
+| `longest` (plan exists) | That frame's bbox from the pre-scan plan | That frame's bbox from the pre-scan plan |
+| `largest` | Sticky tracked target: keep the current Deep SORT track while it is confirmed, otherwise switch to the confirmed track with the largest bbox | The full-frame pose with the largest `detection_bbox` in each frame (no tracker runs in fast mode) |
+
+- The selected bbox is matched to a pose with the existing rule (exact `detection_bbox` equality, otherwise the highest IoU **> 0.05**). The info panel, the bbox and the skeleton all describe that one matched pose.
+- **Missing target.** When the mode yields no bbox for a frame (the planned track is absent, or no confirmed track exists), or no pose matches the bbox, the frame has **no analysis**: no panel, no skeleton, and it is not considered for the best shot. Another person is **never** substituted. With zoom enabled, the crop follows the existing lost-target rule (hold the last target for up to 29 frames).
+- If a bbox was selected but no pose matched, that bbox is still drawn and still drives the zoom.
+- **Compatibility.** With zoom enabled, normal-video output is unchanged. Fast `longest` changes on frames where the planned track is absent: those frames previously fell back to the largest visible person. With zoom disabled, the selected person, the panel and the best shot can change, the overlay is now drawn, and `longest` adds the pre-scan cost. Scoring semantics are unchanged.
 
 ## 4. Normal per-frame algorithm
 
@@ -41,14 +57,13 @@ For each successfully decoded frame (`current_frame` starts at 1):
 1. Run YOLOv8x detection. If the active mode is `largest`, update Deep SORT on every frame, even with zoom disabled.
 2. Compute `timestamp_ms = int(current_frame * 1000 / fps)`. This is based on the **one-based** frame index, not media presentation timestamps.
 3. Call `pose_backend.estimate(frame, detection_bbox, timestamp_ms=...)` once **per detected person**. Retain only non-`None` `(entry, analysis)` pairs.
-4. With zoom **enabled**:
-   - `longest` with a plan: get that frame's selected-track bbox; otherwise use `zoom_tracker.select_main_target(tracks, rects)`.
-   - Match retained poses to the chosen bbox: exact `entry.detection_bbox` equality wins; otherwise highest bbox IoU **strictly greater than 0.05**; no match yields `None` analysis.
-   - Use the selected entry's ROI-relative torso center converted to full-frame coordinates, if available; process target bbox through `zoom_tracker.process_bbox`.
-5. With zoom **disabled**: use the uncropped frame and identity transform. If poses exist, take the **first pose's analysis** but do **not** set `target_entry` or `target_bbox`. Any Deep SORT tracks computed in active `largest` mode are discarded for target selection/rendering; the tracking cost is still incurred. This causes the current bbox/skeleton overlay omission and inconsistent target selection ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
-6. Draw selected target overlay and info panel if an analysis is available; update `latest_pose_analysis` to the **current frame's** analysis or `None`.
+4. Select the target bbox for the frame (§3.1), independently of zoom, and match retained poses to it. No match yields `None` analysis.
+5. With zoom **enabled**, process the target bbox through `zoom_tracker.process_bbox`, centred on the selected entry's torso center converted to full-frame coordinates, if available. With zoom **disabled**, use the uncropped frame and the identity transform.
+6. Draw the selected target's overlay and the info panel if an analysis is available; update `latest_pose_analysis` to the **current frame's** analysis or `None`.
 7. If this frame has an analysis with score **strictly greater** than the best seen so far, retain a **copy of the annotated frame**.
 8. Call `out.write(output_frame)`; optionally show GUI and stop if user presses `q`.
+
+**Observed before #15:** with zoom disabled, the analysis of the **first** pose in YOLOv8x detection order was used, no target bbox or skeleton was drawn, and Deep SORT tracks in active `largest` mode were computed but unused.
 
 A person can be detected but have no usable pose; in that case its bbox may still drive zoom, while the panel is absent. Score zero can be remembered as a candidate but will **not be saved as best_shot.jpg** by final export.
 
@@ -56,10 +71,10 @@ A person can be detected but have no usable pose; in that case its bbox may stil
 
 `process_fast_frame` calls `pose_backend.estimate_full_frame(frame)`. It does not invoke per-frame YOLOv8x, Deep SORT or the ROI `estimate` method.
 
-- With a pre-scanned `target_bbox`, select the pose whose `detection_bbox` matches by exact equality or IoU > 0.05. If no pose matches, the target bbox may still be zoomed/drawn but no pose score is available.
-- Without a pre-scanned bbox, choose the pose with the largest `detection_bbox` area. Ties follow the backend's result order.
-- If zoom is enabled, pass the chosen bbox (or pose bbox when no plan bbox exists) and the selected torso center to `ZoomTracker.process_bbox`.
-- If zoom is disabled, use identity coordinates **and still draw the selected full-frame pose**. This differs from the normal zoom-off bug.
+- With an active `longest` plan, select the pose whose `detection_bbox` matches that frame's plan bbox by exact equality or IoU > 0.05. If no pose matches, the target bbox may still be zoomed/drawn but no pose score is available. If the plan has **no bbox for the frame**, the frame has no analysis (§3.1). Before #15 it fell back to the largest pose.
+- With active `largest`, choose the pose with the largest `detection_bbox` area. Ties follow the backend's result order.
+- If zoom is enabled, pass the chosen bbox (or the selected pose's bbox in `largest` mode) and the selected torso center to `ZoomTracker.process_bbox`.
+- If zoom is disabled, use identity coordinates and draw the selected full-frame pose.
 - Only the selected primary person's bbox/skeleton/panel is drawn, although the backend may return multiple people.
 
 YOLO26/YOLO11 pose models can detect people during full-frame inference. **SAM3D does not have an internal human detector configured**, and calls the upstream estimator without bboxes; do not claim multi-person detection for that path ([#16](https://github.com/kmch4n/SkiSense/issues/16)). The base class does not formally declare `estimate_full_frame`; `process_video` checks for its presence at runtime.

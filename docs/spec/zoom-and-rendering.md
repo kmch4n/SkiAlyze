@@ -1,6 +1,6 @@
 # Zoom, target continuity and rendering
 
-**Status:** Observed as-is. **Code:** `src/skisense/zoom_tracker.py`, drawing helpers in `main.py`, `pose_topology.py`.
+**Status:** Observed as-is; target selection and zoom-off overlays are Accepted under [#15](https://github.com/kmch4n/SkiSense/issues/15). **Code:** `src/skisense/zoom_tracker.py`, `target_selection.py`, drawing helpers in `main.py`, `pose_topology.py`.
 
 ## 1. Responsibilities and coordinate spaces
 
@@ -14,11 +14,13 @@ The drawing helpers convert normalized output coordinates to output pixels by mu
 
 ## 2. Target selection state
 
-`ZoomTracker` holds `main_track_id`, `last_valid_target = (center_x,center_y,scale)`, `frames_since_detection`, and `smooth_center_x/y/scale`. Despite the historical names, **no exponential smoothing** is performed; each current valid bbox immediately sets the new center and scale.
+`ZoomTracker` holds `last_valid_target = (center_x,center_y,scale)`, `frames_since_detection`, and `smooth_center_x/y/scale`. Despite the historical names, **no exponential smoothing** is performed; each current valid bbox immediately sets the new center and scale.
 
-`select_main_target(tracks,rects)` ignores `rects` for selection, filters confirmed Deep SORT tracks, retains the previous `main_track_id` when available, otherwise picks the confirmed track with the largest bbox area and saves its ID. `process_frame` uses this method; the main pipeline usually calls `process_bbox` after handling selection separately.
+The sticky `largest` rule lives in `StickyLargestTargetSelector` (`src/skisense/target_selection.py`). It filters confirmed Deep SORT tracks, keeps the previously selected track ID while that track is confirmed, otherwise picks the confirmed track with the largest bbox area and remembers its ID. The main pipeline owns one selector independently of zoom ([video-processing.md §3.1](video-processing.md#31-target-selection-contract), [#15](https://github.com/kmch4n/SkiSense/issues/15)) and passes only the selected bbox to `process_bbox`.
 
-The `longest` pre-scan plan is implemented in `main.py`, **not** in `ZoomTracker`. See [video-processing.md](video-processing.md). Target selection is currently coupled incorrectly to `ZOOM_ENABLED` ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
+For compatibility, `ZoomTracker.select_main_target(tracks, rects)` delegates to its own selector instance (`rects` is ignored), and `main_track_id` is a read-only property that returns that selector's ID. Only the legacy `process_frame` uses this path. `reset()` clears the selector.
+
+The `longest` pre-scan plan is implemented in `main.py`, **not** in `ZoomTracker`. See [video-processing.md](video-processing.md).
 
 ## 3. Dynamic scale and missing-target timeout
 
@@ -51,7 +53,7 @@ Legacy `zoom_scale`, `smoothing` and `padding` constructor/config values are sto
 - The panel displays **`N/A` from evaluations**, not the sentinel `0.0` stored in `angles`. Score text is green when >=70, yellow for 40..69 and red below 40; this **UI color threshold is separate from the per-angle good/warning/bad thresholds**.
 - No timestamp, pose-confidence ribbon, loss-of-track label, turn-phase marker or per-person table is rendered.
 
-With **normal video and zoom disabled**, `main.py` currently never sets target entry/bbox, so it renders the info panel from the first pose but **no bbox or skeleton**. Fast video with zoom disabled still renders its selected target. Still images always use an identity crop and draw the largest detected target. This asymmetry is tracked as [#15](https://github.com/kmch4n/SkiSense/issues/15).
+With zoom disabled, normal and fast video render the selected target's bbox, skeleton and panel with the identity transform, exactly as with zoom enabled apart from the crop ([#15](https://github.com/kmch4n/SkiSense/issues/15)). Still images always use an identity crop and draw the largest detected target. Before #15, normal video with zoom disabled rendered the panel from the first pose and no bbox or skeleton.
 
 ## 6. Acceptance considerations
 

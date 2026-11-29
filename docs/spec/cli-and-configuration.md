@@ -13,9 +13,9 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | --- | --- | --- |
 | `input_file` | `video.mp4` for video; `image.jpg` for image, under `input/` | Actual path made by `os.path.join(INPUT_DIR, filename)`; absolute input overrides prefix |
 | `--image` | False; calls `process_image` if present | Cannot combine with `--high`, `--fast`, or `--target-mode` |
-| `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; may still require pre-scan for longest/zoom-on |
+| `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; `longest` still runs the YOLOv8x + Deep SORT pre-scan |
 | `--high` | False; logs planned frame interpolation but **does not implement it** | Video-only; Issue [#4](https://github.com/kmch4n/SkiSense/issues/4) |
-| `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; semantics vary with zoom/mode ([video-processing](video-processing.md)) |
+| `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
 | `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; constructor errors still possible |
 
 Argument combinations forbidden by the CLI are rejected with `argparse.parser.error` (exit code 2). A `VideoOutputError` (the annotated video could not be produced) exits with code 1 ([output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract)). Other execution-time failures are handled inconsistently and may return without a nonzero exit code ([#24](https://github.com/kmch4n/SkiSense/issues/24)). `--high` and `--fast` are not equivalent accuracy/performance levels. Models and package imports occur even for requesting CLI help.
@@ -70,7 +70,7 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 | `SKISENSE_YOLO_POSE_CONFIDENCE` | `0.25` | Float [0,1]; Ultralytics pose **person/instance** threshold, not per-joint visibility |
 | `SKISENSE_CLAHE_ENABLED` | `false` | Boolean; optional **ROI-only** CLAHE (YOLO pose backend) |
 | `SKISENSE_FLIP_TTA_ENABLED` | `false` | Boolean; extra horizontally flipped **ROI-only** YOLO pose pass |
-| `SKISENSE_ZOOM_ENABLED` | `true` | Boolean; controls crop/zoom and currently also target-selection behavior |
+| `SKISENSE_ZOOM_ENABLED` | `true` | Boolean; controls crop/zoom only; target selection is unaffected |
 | `SKISENSE_ZOOM_SCALE` | `1.2` | Float [1,5]; **accepted but unused** legacy setting |
 | `SKISENSE_ZOOM_SMOOTHING` | `0.08` | Float [0,1]; **accepted but unused**, no EMA |
 | `SKISENSE_ZOOM_PADDING` | `1.0` | Float [0.5,5]; **accepted but unused** legacy setting |

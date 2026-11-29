@@ -47,7 +47,7 @@ Run:
 
 ```bash
 python run.py video.mp4                     # process a video (input/video.mp4 by default)
-python run.py --fast video.mp4              # full-frame pose; longest+zoom may pre-scan with YOLO/Deep SORT
+python run.py --fast video.mp4              # full-frame pose; longest still pre-scans with YOLO/Deep SORT
 python run.py --pose-backend sam3d video.mp4    # optional 3D pose engine (CUDA required)
 python run.py --pose-backend yolo11 video.mp4   # earlier 2D pose engine
 python run.py skier.jpg --image             # process a single image
@@ -118,7 +118,8 @@ The standard video mode follows three steps (the fast mode differs, and
 3. **Rendering** — when enabled, `ZoomTracker` applies immediate bbox-based
    dynamic crop/zoom (the smoothing configuration is not currently applied).
    The selected bbox and skeleton use `transform_point_to_zoom()`, then the
-   information panel is overlaid. Zoom-off overlay limitations: [#15](https://github.com/kmch4n/SkiSense/issues/15).
+   information panel is overlaid. Zoom changes only the crop: the same
+   person is selected and drawn with zoom on or off ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 
 Key modules: `config.py`, `pose_topology.py`, `backends/`,
 `pose_analyzer.py`, `zoom_tracker.py`, `main.py`, `image_processor.py`.

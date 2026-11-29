@@ -143,11 +143,11 @@ Normal video processing follows three main stages (see
 `docs/spec/video-processing.md` for mode-specific behavior):
 
 1. **Detection & Tracking**: YOLOv8x detects persons per frame. Deep SORT
-   runs in a separate pre-scan for `longest` with zoom enabled, or per
-   frame for active `largest` regardless of zoom. With zoom disabled,
-   `largest` still incurs tracking work but its tracks are unused for
-   target selection; `longest` performs no tracking. Fast mode uses
-   full-frame backend inference, with only the conditional pre-scan.
+   runs in a separate pre-scan for `longest`, or per frame for active
+   `largest` (sticky tracked target). Target selection never depends on
+   zoom, and a missing target is never replaced by another person
+   (`docs/spec/video-processing.md` §3.1). Fast mode uses full-frame
+   backend inference, with only the `longest` pre-scan.
 2. **Pose Estimation**: Each detected person's bbox is forwarded to the
    selected backend. SAM 3D Body returns MHR keypoints (3D +
    2D-projected) plus the full body mesh; YOLO26/YOLO11-Pose return 2D
@@ -156,8 +156,7 @@ Normal video processing follows three main stages (see
    set, otherwise in image space; shoulder tilt is always 2D.
 3. **Rendering**: When enabled, ZoomTracker applies zoom. The selected
    landmarks/bbox are drawn in output coordinates and the info panel is
-   overlaid. Normal video with zoom disabled omits the target skeleton
-   and bbox (Issue #15).
+   overlaid, with zoom on or off.
 
 All coordinate transforms must go through `transform_point_to_zoom()`
 when zoom is enabled. If overlays drift, inspect this function first.
@@ -283,7 +282,6 @@ The current as-is behavior and pending validation are described in
 `docs/spec/verification-matrix.md`.
 
 - `--high` only logs intent; interpolation is not implemented ([#4](https://github.com/kmch4n/SkiSense/issues/4)).
-- Normal video with zoom disabled omits target bbox/skeleton and changes selection ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 - `--fast --pose-backend sam3d` has no internal person detector and uses an upstream whole-image fallback ([#16](https://github.com/kmch4n/SkiSense/issues/16)).
 - Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with PR #20. Verify coverage, not issue state.
 
