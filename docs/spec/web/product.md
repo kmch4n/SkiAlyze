@@ -1,7 +1,7 @@
 # SkiSense Web: product requirements
 
 **Direction: Accepted** (owner selected Web-first, 2026-11-29).
-**Detailed requirements: Proposed for review.** The [selected Stage 0 scope](delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) guides investigation but is not an Accepted implementation contract; see [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
+**Broader release requirements: Proposed for review. First Windows alpha: Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md).** See [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
 
 ## Purpose
 
@@ -23,7 +23,7 @@ The first installation is for the repository owner on one Windows workstation wi
 | WEB-P08 | Follow-up | Choose a tracked skier manually, review multiple clips side by side with independent time offsets, annotate/bookmark frames, and compare model outputs. |
 | WEB-P09 | Research only | Turn-phase segmentation, ski-specific calibration, 3D mesh review, scientifically validated evaluation, real-time capture. |
 
-A release is not a thin wrapper around a rendered MP4: WEB-P04 through WEB-P06 must consume independently stored frame data. The first usable engineering alpha is a separately named milestone: one supported, single-skier video, YOLO26 standard mode, durable analysis job, ordinary playback, exact one-frame stepping and frame-aligned review of stored pose data. It is not a completed P01–P07 release. Still images, other eligible backends, timeline/candidate review, export, rename, and deletion follow in separately accepted slices before the full release. Numerical angles and scores in the alpha require the versioned scoring and missing-data contract plus the #12 regression gate; if that gate is incomplete, show pose geometry and explicit unavailable states without numerical grades.
+A release is not a thin wrapper around a rendered MP4: WEB-P04 through WEB-P06 must consume independently stored frame data. The [first Windows alpha](alpha-implementation-contract.md) is a separately accepted milestone: one supported video, YOLO26 standard mode, durable analysis job, ordinary original-media playback and exact JPEG-backed pose review while paused. It is not a completed P01–P07 release. Still images, other eligible backends, live playback overlays, timeline/candidate review, export, rename, general deletion and numerical scoring follow in separately accepted slices before the full release; alpha allows only cleanup of invalid imports.
 
 The first alpha is intended for clips with one clearly identifiable skier. If more than one person is detected, keep the automatic selection method, selected run-scoped track ID and an explicit "verify target" warning visible; draw its bbox only on frames where that target is present. The result must not claim reliable person identity. Losing the target creates a target-missing interval, never an automatic, silent switch to a different track. Manual target selection remains WEB-P08. The exact loss/reacquisition policy and test cases are in [architecture-and-api.md](architecture-and-api.md#capability-and-mode-matrix-web-a03).
 

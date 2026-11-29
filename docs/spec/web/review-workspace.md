@@ -1,6 +1,6 @@
 # Review workspace and visual design
 
-**Status: Proposed (to-be).** The [Stage 0 scope](delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) is selected; detailed implementation contracts remain Proposed. This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
+**Status: Proposed (to-be) for the broader release; first Windows alpha Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md).** This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
 
 ## Design direction (WEB-U01)
 
@@ -21,6 +21,8 @@ Use shared primitives and design tokens rather than a new styling system per vie
 | Settings | Local workspace status, model/device readiness and diagnostics; no account or cloud settings. |
 
 Routes may use /library, /jobs, /review/:runId and /settings; direct reload must restore the selected run or a meaningful not-found state. No mandatory sign-in or onboarding carousel. Start in Library, with a single obvious import action. New analysis is separate from opening existing analysis. Show confirmation for deletion and cancellation; preserve user-entered configuration on validation errors. Page navigation must not interrupt running jobs.
+
+For the alpha, implement `/library`, `/import`, `/jobs`, and `/review/:runId`, with Settings limited to read-only workspace/model readiness in the Library menu. Library has one import action and asset cards with original filename, duration, dimensions and run status; a `probe_validated` asset with no jobs or an `invalid` asset with only failed/cancelled jobs has a confirmation-backed Cleanup action. Import accepts one file, shows probe validation before the fixed YOLO26/standard/longest config and auto/CPU/CUDA device choice, then submits once using an idempotency key. Jobs show queued/running/terminal state, stage counts, Cancel and reload recovery; no Retry control. Review has original-video playback with sound and no geometry, plus a separate exact-frame slider, Prev/Next and pose/target-box toggles that operate only on the paused persisted JPEG. There is no score, angle, timeline, export, playback speed control or follow-crop control in this slice. A missing pose, selected target or exact frame produces a clear state without reusing old geometry. See [WEB-ALPHA-01–04](alpha-implementation-contract.md#product-boundary-web-alpha-01) for the accepted boundary.
 
 ## Review layout (WEB-U03)
 
