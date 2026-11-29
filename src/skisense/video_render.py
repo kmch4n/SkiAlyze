@@ -10,6 +10,7 @@ import numpy as np
 
 BBox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
+PORTRAIT_ZOOM_FACTOR = 0.75
 
 
 def clip_bbox_to_source(
@@ -123,11 +124,28 @@ class VideoRenderer:
                     * self.options.target_area_ratio / (box_w * box_h)
                 )
                 requested = min(max(requested, 1.0), self.options.max_scale)
+                if self.options.format == "portrait":
+                    requested = max(1.0, requested * PORTRAIT_ZOOM_FACTOR)
             else:
                 requested = 1.0
-            fit_x = self.base_width * 0.9 / box_w
-            fit_y = self.base_height * 0.9 / box_h
-            scale = min(requested, fit_x, fit_y)
+            safe_left = 0.05 * self.output_width
+            safe_right = 0.95 * self.output_width
+            safe_top = 232.0 if self.options.format == "portrait" else 0.05 * self.output_height
+            safe_bottom = 0.95 * self.output_height
+            limit = [requested]
+            for edge_distance, output_room, base_size, output_size in (
+                (center_x - x, self.output_width / 2 - safe_left,
+                 self.base_width, self.output_width),
+                (x + box_w - center_x, safe_right - self.output_width / 2,
+                 self.base_width, self.output_width),
+                (center_y - y, self.output_height / 2 - safe_top,
+                 self.base_height, self.output_height),
+                (y + box_h - center_y, safe_bottom - self.output_height / 2,
+                 self.base_height, self.output_height),
+            ):
+                if edge_distance > 0:
+                    limit.append(output_room * base_size / (output_size * edge_distance))
+            scale = min(limit)
             self._last_target = (center_x, center_y, scale)
             self._missing_frames = 0
         else:
@@ -149,9 +167,18 @@ class VideoRenderer:
             else:
                 x1 = (self.source_width - crop_w) / 2
             if crop_h <= self.source_height:
-                y1 = max(0.0, min(y1, self.source_height - crop_h))
+                shifted_y1 = max(0.0, min(y1, self.source_height - crop_h))
             else:
-                y1 = (self.source_height - crop_h) / 2
+                shifted_y1 = (self.source_height - crop_h) / 2
+            if bbox is None or self.options.format != "portrait":
+                y1 = shifted_y1
+            else:
+                box_top = (bbox[1] - shifted_y1) * self.output_height / crop_h
+                box_bottom = (
+                    bbox[1] + bbox[3] - shifted_y1
+                ) * self.output_height / crop_h
+                if box_top >= 232.0 - 1e-6 and box_bottom <= 0.95 * self.output_height + 1e-6:
+                    y1 = shifted_y1
         return FrameTransform(
             (x1, y1, x1 + crop_w, y1 + crop_h),
             self.output_width, self.output_height,

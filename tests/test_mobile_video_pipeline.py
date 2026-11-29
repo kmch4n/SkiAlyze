@@ -6,7 +6,7 @@ import runpy
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
@@ -50,6 +50,50 @@ class MobileVideoPipelineTest(unittest.TestCase):
             cap.release()
         self.assertEqual(len(backend.estimate_calls), 0)
         self.assertFalse((run_dir / "video_pose.mp4").exists())
+
+    def test_portrait_writer_failure_does_not_fall_back_to_source_size(self):
+        writer = MagicMock()
+        writer.isOpened.return_value = False
+        backend = FakeBackend()
+        with self.harness.video(backend, frame_count=2):
+            with patch.object(video_module.cv2, "VideoWriter", return_value=writer) as create:
+                with self.assertRaises(video_module.VideoOutputError):
+                    video_module.process_video(
+                        video_file="clip.mp4", target_mode="largest",
+                        video_format="portrait", center_person=True,
+                    )
+        self.assertEqual(create.call_count, 1)
+        self.assertEqual(create.call_args.args[-1], (720, 1280))
+        self.assertIn("video_pose_portrait.mp4", create.call_args.args[0])
+        self.assertEqual(backend.estimate_calls, [])
+        self.assertTrue(backend.closed)
+        self.assertEqual(self.harness.run_dirs(), [])
+
+    def test_center_flag_alone_keeps_source_dimensions_and_filename(self):
+        with self.harness.video(FakeBackend(), frame_count=2, width=96, height=64):
+            video_module.process_video(
+                video_file="clip.mp4", target_mode="largest", center_person=True,
+            )
+        run_dir, = self.harness.run_dirs()
+        cap = cv2.VideoCapture(str(run_dir / "video_pose.mp4"))
+        try:
+            self.assertTrue(cap.isOpened())
+            self.assertEqual(int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 96)
+            self.assertEqual(int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), 64)
+        finally:
+            cap.release()
+        self.assertFalse((run_dir / "video_pose_portrait.mp4").exists())
+
+    def test_portrait_fast_path_uses_distinct_filename(self):
+        backend = FakeBackend()
+        with self.harness.video(backend, frame_count=2):
+            video_module.process_video(
+                video_file="clip.mp4", target_mode="largest", fast_mode=True,
+                video_format="portrait",
+            )
+        run_dir, = self.harness.run_dirs()
+        self.assertTrue((run_dir / "video_pose_fast_portrait.mp4").is_file())
+        self.assertEqual(backend.full_frame_calls, 2)
 
     def test_invalid_programmatic_format_fails_before_backend(self):
         backend = FakeBackend()
@@ -166,6 +210,36 @@ class MobileVideoPipelineTest(unittest.TestCase):
         video_module.draw_info_panel(frame, analysis, portrait=True)
         self.assertTrue(np.any(frame[25:205, 24:690] != 100))
         np.testing.assert_array_equal(frame[640, 360], [100, 100, 100])
+
+    def test_landmark_and_bbox_use_the_same_output_transform(self):
+        bbox = (0, 30, 20, 40)
+        entry, _analysis = coco_pose(bbox, {"score": 80})
+        transform = VideoRenderer(
+            VideoRenderOptions("portrait", True, False, 0.35, 5.0), 200, 100,
+        ).next_transform(bbox, None)
+        output = np.zeros((1280, 720, 3), dtype=np.uint8)
+        video_module.draw_target_overlay_with_transform(
+            output, bbox, entry, transform, 200, 100,
+        )
+        bx, by = transform.map_point(0, 30)
+        self.assertEqual(tuple(output[round(by), round(bx)]), (255, 0, 0))
+        sx = bbox[0] + entry["landmarks"][0].x * bbox[2]
+        sy = bbox[1] + entry["landmarks"][0].y * bbox[3]
+        lx, ly = transform.map_point(sx, sy)
+        self.assertEqual(tuple(output[int(ly), int(lx)]), (0, 0, 255))
+
+    def test_nonfinite_landmark_is_skipped_without_breaking_render(self):
+        bbox = (20, 30, 40, 50)
+        entry, _analysis = coco_pose(bbox, {"score": 80})
+        entry["landmarks"][0].x = float("nan")
+        transform = VideoRenderer(
+            VideoRenderOptions("portrait", True, False, 0.35, 5.0), 200, 100,
+        ).next_transform(bbox, None)
+        output = np.zeros((1280, 720, 3), dtype=np.uint8)
+        video_module.draw_target_overlay_with_transform(
+            output, bbox, entry, transform, 200, 100,
+        )
+        self.assertTrue(np.any(output), "valid target box must still render")
 
 
 if __name__ == "__main__":

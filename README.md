@@ -65,7 +65,9 @@ Ctrl+C; see [docs/spec/output-and-failure-semantics.md](docs/spec/output-and-fai
 `video_pose_fast_portrait.mp4` with `--fast`) at 720×1280. `--center-person`
 keeps the midpoint of the selected **visible** person box at the output
 center while that box exists; missing detections cannot be recovered by
-framing. Both options are video-only. The generated `mp4v` MP4 has no audio;
+framing. Portrait uses 75% of the requested zoom magnification, with a minimum
+scale of 1 before fitting the person, to leave
+more space around the skier. Both options are video-only. The generated `mp4v` MP4 has no audio;
 phone playback and social-platform compatibility are not guaranteed. See
 the [rendering contract](docs/spec/mobile-video-and-centering.md).
 

@@ -53,7 +53,7 @@ python run.py skier.jpg --image                  # 静止画を処理
 
 出力は `output/YYYYMMDD_HHMMSS/`（`video_pose.mp4` / `best_shot.jpg` / 入力のコピー）。`run.py` の終了コードは、成功が 0、失敗（入力が不正、出力の書き込み失敗、想定外のエラー）が 1、引数の誤りが 2、`q` や Ctrl+C での中断が 130 である。詳細は [docs/spec/output-and-failure-semantics.md](docs/spec/output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) を参照。
 
-`--video-format portrait` は720×1280の `video_pose_portrait.mp4` を出力する。`--center-person` を併用すると、選択した人物の画面内に見えている枠の中心を動画の中央に置く。画面端で足りない部分は黒い余白になる。人物を検出できないフレームでは中央配置を保証できない。どちらも動画専用のオプションで、出力MP4は音声なしの `mp4v` 形式である。スマートフォンでの再生可否は機種で確認が必要。[詳しい仕様](docs/spec/mobile-video-and-centering.md)を参照。
+`--video-format portrait` は720×1280の `video_pose_portrait.mp4` を出力する。縦型では要求された追加ズーム倍率を75%に抑え、人物の周囲に余裕を持たせる。人物を収めるための制限を適用する前の倍率は1以上に保つ。`--center-person` を併用すると、選択した人物の画面内に見えている枠の中心を動画の中央に置く。画面端で足りない部分は黒い余白になる。人物を検出できないフレームでは中央配置を保証できない。どちらも動画専用のオプションで、出力MP4は音声なしの `mp4v` 形式である。スマートフォンでの再生可否は機種で確認が必要。[詳しい仕様](docs/spec/mobile-video-and-centering.md)を参照。
 
 同じ滑走者のフレームで複数の姿勢推定モデルを比較する場合は、
 [姿勢推定モデルの比較](docs/pose_comparison.md)を参照。

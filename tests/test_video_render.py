@@ -43,6 +43,38 @@ class VideoRenderGeometryTest(unittest.TestCase):
         self.assertEqual((source.output_width, source.output_height), (320, 240))
         self.assertEqual(source.crop_xyxy, (0.0, 0.0, 320.0, 240.0))
 
+    def test_portrait_zoom_uses_three_quarters_of_requested_scale(self):
+        bbox = (900, 400, 100, 200)
+        zoomed = renderer(1920, 1080, zoom_enabled=True).next_transform(bbox, None)
+        base_width = 1080 * 9 / 16
+        requested = np.sqrt(base_width * 1080 * 0.35 / (100 * 200))
+        actual_scale = base_width / (zoomed.crop_xyxy[2] - zoomed.crop_xyxy[0])
+        self.assertAlmostEqual(actual_scale, requested * 0.75, places=6)
+
+        no_zoom = renderer(1920, 1080, zoom_enabled=False).next_transform(bbox, None)
+        self.assertAlmostEqual(
+            base_width / (no_zoom.crop_xyxy[2] - no_zoom.crop_xyxy[0]), 1.0,
+        )
+
+    def test_portrait_zoom_multiplier_cannot_zoom_out_by_itself(self):
+        bbox = (160, 320, 400, 600)
+        zoomed = renderer(720, 1280, zoom_enabled=True).next_transform(bbox, None)
+        no_zoom = renderer(720, 1280, zoom_enabled=False).next_transform(bbox, None)
+        zoomed_scale = 720 / (zoomed.crop_xyxy[2] - zoomed.crop_xyxy[0])
+        no_zoom_scale = 720 / (no_zoom.crop_xyxy[2] - no_zoom.crop_xyxy[0])
+        self.assertAlmostEqual(no_zoom_scale, 1.0)
+        self.assertGreaterEqual(zoomed_scale, no_zoom_scale)
+
+    def test_source_size_zoom_does_not_use_portrait_multiplier(self):
+        bbox = (400, 350, 80, 120)
+        zoomed = renderer(
+            1920, 1080, format="source", zoom_enabled=True,
+        ).next_transform(bbox, None)
+        requested = np.sqrt(1920 * 1080 * 0.35 / (80 * 120))
+        expected = min(requested, 5.0)
+        actual = 1920 / (zoomed.crop_xyxy[2] - zoomed.crop_xyxy[0])
+        self.assertAlmostEqual(actual, expected)
+
     def test_strict_center_at_all_edges_and_black_padding(self):
         frame = np.full((100, 200, 3), (10, 20, 30), dtype=np.uint8)
         for bbox in ((0, 40, 10, 20), (190, 40, 10, 20),
@@ -78,6 +110,29 @@ class VideoRenderGeometryTest(unittest.TestCase):
                 sx = (right - left) / w
                 sy = (bottom - top) / h
                 self.assertAlmostEqual(sx, sy * (720 / 1280) / (9 / 16), places=7)
+
+    def test_tall_strict_center_box_stays_below_portrait_panel(self):
+        bbox = (800, 0, 200, 1080)
+        transform = renderer(1920, 1080, zoom_enabled=True).next_transform(bbox, None)
+        self.assertGreaterEqual(transform.map_point(800, 0)[1], 232 - 1)
+        self.assertLessEqual(transform.map_point(1000, 1080)[1], 0.95 * 1280 + 1)
+
+    def test_offset_torso_center_keeps_full_box_in_safe_rectangle(self):
+        bbox = (700, 300, 100, 400)
+        transform = renderer(
+            1920, 1080, center_person=False, zoom_enabled=True,
+        ).next_transform(bbox, (830, 500))
+        self.assertGreaterEqual(transform.map_point(700, 300)[0], 0.05 * 720 - 1)
+        self.assertGreaterEqual(transform.map_point(700, 300)[1], 232 - 1)
+        self.assertLessEqual(transform.map_point(800, 700)[0], 0.95 * 720 + 1)
+        self.assertLessEqual(transform.map_point(800, 700)[1], 0.95 * 1280 + 1)
+
+    def test_best_effort_edge_shift_does_not_hide_box_under_panel(self):
+        bbox = (700, 0, 100, 800)
+        transform = renderer(
+            1920, 1080, center_person=False, zoom_enabled=True,
+        ).next_transform(bbox, (750, 400))
+        self.assertGreaterEqual(transform.map_point(700, 0)[1], 232 - 1)
 
     def test_clips_off_frame_or_empty_target_boxes(self):
         self.assertEqual(clip_bbox_to_source((-10, 10, 30, 20), 100, 80), (0, 10, 20, 20))
