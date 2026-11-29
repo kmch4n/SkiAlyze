@@ -38,10 +38,11 @@ This document maps important behavioral claims to ownership, existing evidence a
 
 ## Web-first target traceability (not implemented)
 
-The following new contract families are proposed. The [Stage 0 scope selected under owner-delegated specification choice](web/delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) guides investigation but does not mark detailed contracts Accepted or implementation-ready. Accept individual contract slices and dependent requirements at reviewed revisions as defined in [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice). Every test below is **planned / not run**; no existing static CI result verifies Web behavior. Detailed acceptance scenarios and gates live in [web/delivery-and-verification.md](web/delivery-and-verification.md).
+The broader Web release contract families remain Proposed. The [Windows local alpha contract](web/alpha-implementation-contract.md) is **Accepted (to-be)** under the owner's explicit delegated specification choice, with exact [HTTP](web/alpha-openapi.yaml), [SQLite](web/alpha-schema.sql), and [implementation tasks](web/alpha-implementation-plan.md). Its acceptance tests are **planned / not run**; no existing static CI result verifies Web behavior. Accept later contract slices as defined in [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice).
 
 | Contract IDs | Owner specification | Planned verification |
 | --- | --- | --- |
+| WEB-ALPHA-01–06 | [Accepted Windows alpha](web/alpha-implementation-contract.md), [API](web/alpha-openapi.yaml), [SQLite](web/alpha-schema.sql), [handoff](web/alpha-implementation-plan.md) | Task 1 media fixtures; Tasks 2–5 integration/GUI tests; Task 6 real-host release evidence; all pending |
 | WEB-P01–P09 | [Product](web/product.md) | WEB-T01–T11 as applicable; P08 follow-up, P09 research |
 | WEB-A01–A06 | [Architecture and API](web/architecture-and-api.md) | WEB-T02, T03, T07, T09–T11 |
 | WEB-D01–D05 | [Analysis data and media](web/analysis-data-and-media.md) | WEB-T01, T04–T06, T10–T11 |

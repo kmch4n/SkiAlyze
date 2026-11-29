@@ -26,7 +26,7 @@ Read [system-overview.md](system-overview.md) for orientation; follow links into
 
 ## Web-first target design
 
-The owner selected a local Web interface as the next product direction on 2026-11-29. The following documents specify the proposed implementation at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`. They do not describe an implemented Web application. Review the product scope and investigation plan first; resolve evidence-dependent decisions through risk spikes, then accept only the affected contract slice and its dependencies before corresponding production code changes. See [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice).
+The owner selected a local Web interface as the next product direction on 2026-11-29. The broader Web documents describe the proposed release at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`. The [Windows local alpha contract](web/alpha-implementation-contract.md) is the accepted first implementation slice and the [implementation plan](web/alpha-implementation-plan.md) is its handoff. These do not describe an implemented Web application. Evidence remains necessary for verification and release. See [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice).
 
 | File | Responsibility |
 | --- | --- |
@@ -35,12 +35,16 @@ The owner selected a local Web interface as the next product direction on 2026-1
 | [web/analysis-data-and-media.md](web/analysis-data-and-media.md) | Workspace, provenance, per-frame data, timing, playback and export |
 | [web/review-workspace.md](web/review-workspace.md) | Ski-specific UI, accessibility, visual hierarchy and interactions |
 | [web/delivery-and-verification.md](web/delivery-and-verification.md) | Delivery stages, test IDs, risk spikes and release gates |
+| [web/alpha-implementation-contract.md](web/alpha-implementation-contract.md) | Accepted first Windows alpha behavior and limits |
+| [web/alpha-openapi.yaml](web/alpha-openapi.yaml) | Exact alpha HTTP schema |
+| [web/alpha-schema.sql](web/alpha-schema.sql) | Exact alpha SQLite v1 schema |
+| [web/alpha-implementation-plan.md](web/alpha-implementation-plan.md) | Ordered coding tasks and acceptance checks for the implementation agent |
 
 Existing observed contracts remain in place; the Web documents own the new target contracts until implementation reconciles the corresponding observed documents. Do not duplicate or silently supersede those contracts. For Web work, start with the product document, then read the relevant Web and existing engine specifications.
 
 ## Authority and status
 
-The **change protocol is normative now**. The original engineering documents describe the **observed implementation baseline**, including current defects and limitations. The Web direction is accepted; detailed Web contracts are proposed unless explicitly marked accepted. An observation is *not* automatically an approved target design. When behavior is to change, propose and accept the new requirement in these documents *first*, then write tests and implementation.
+The **change protocol is normative now**. The original engineering documents describe the **observed implementation baseline**, including current defects and limitations. The Web direction and first Windows alpha contract are accepted; broader Web release contracts remain proposed unless explicitly marked accepted. An observation is *not* automatically an approved target design. When behavior is to change, propose and accept the new requirement in these documents *first*, then write tests and implementation.
 
 Use these labels precisely in Issues, specs, and PRs:
 

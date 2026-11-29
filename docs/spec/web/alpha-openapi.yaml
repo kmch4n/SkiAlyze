@@ -1,0 +1,926 @@
+openapi: 3.1.0
+info:
+  title: SkiSense local alpha API
+  version: 1.0.0-alpha
+  description: >-
+    Contract for the single-user Windows video alpha. All API responses are
+    private to the loopback origin. Routes for still images, scores, timeline,
+    export, retry, rename, and general deletion are outside this contract.
+servers:
+  - url: http://127.0.0.1:{port}
+    variables:
+      port:
+        default: "8765"
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Minimal unauthenticated readiness check
+      security: []
+      responses:
+        "200":
+          description: Ready to serve local requests; model readiness is excluded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/v1/session/bootstrap:
+    post:
+      operationId: bootstrapSession
+      summary: Exchange a one-use launcher token for a session cookie
+      description: >-
+        Only unauthenticated write. Require exact loopback Host and same-origin
+        Origin. A token is kept only in supervisor memory, expires after five
+        minutes, and is invalidated atomically on successful exchange. The
+        browser reads the token from the URL fragment and removes the fragment
+        from history before issuing this request. Set a host-only HttpOnly,
+        SameSite=Strict cookie; do not set Domain.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BootstrapRequest"
+      responses:
+        "204":
+          description: Session established; Set-Cookie contains the session.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/session:
+    get:
+      operationId: getSession
+      summary: Read current session and in-memory CSRF token
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/session/logout:
+    post:
+      operationId: logoutSession
+      summary: Invalidate session and cookie
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "204": { description: Session invalidated. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: Actual supported alpha options and enforced limits
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current local capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Capabilities"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/assets:
+    post:
+      operationId: importAsset
+      summary: Stream, probe, and register one video
+      description: >-
+        Idempotency fingerprint covers the complete streamed bytes and original
+        filename. A repeated key with the same fingerprint returns the original
+        response unless that asset was subsequently deleted; then return 409.
+        A different fingerprint returns 409. Import is not full decode or
+        inference. Late decode failure is recorded on the asset and job.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Source copied, probe-validated, and registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "507": { $ref: "#/components/responses/StorageFull" }
+    get:
+      operationId: listAssets
+      summary: List imported videos in descending creation order
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Stable cursor page ordered by created_at then id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/assets/{asset_id}:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    get:
+      operationId: getAsset
+      summary: Read immutable source metadata and analysis summaries
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: analysis_cursor
+          in: query
+          required: false
+          schema: { type: string }
+          description: Opaque descending created_at/id cursor for this asset.
+        - name: analysis_limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Imported asset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetDetail"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteInvalidAsset
+      summary: Remove an unused or invalid imported video after confirmation
+      description: >-
+        This is limited cleanup, not general library deletion. A probe-validated
+        asset with no dependent jobs, or an invalid asset whose dependent jobs
+        are all failed or cancelled, may be tombstoned. An active or succeeded
+        dependent run returns 409. The
+        supervisor hides the tombstone immediately and removes source bytes
+        with idempotent cleanup, including after restart. The failed job and
+        sanitized error remain available for diagnosis. A prior import key
+        for the deleted asset cannot be reused or replayed as a new import.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetCleanupRequest"
+      responses:
+        "204": { description: Eligible asset hidden and cleanup scheduled. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/analyses:
+    post:
+      operationId: createAnalysis
+      summary: Persist a run and queue one YOLO26 standard video job
+      description: >-
+        The response is persisted before it is sent. Exact repeat of the same
+        operation/key/body returns the same run and job, even after completion.
+        Different body with the same key is a conflict. No inference runs in
+        the request handler.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalysisCreate"
+      responses:
+        "202":
+          description: Analysis durably queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisAccepted"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/analyses/{run_id}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getAnalysis
+      summary: Read job state and immutable completed manifest reference
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Analysis and current job state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Analysis"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/analyses/{run_id}/frames:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getFrames
+      summary: Read a bounded ordered frame window from a completed run
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: start_index
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 120
+            default: 60
+      responses:
+        "200":
+          description: >-
+            Contiguous frame indices in ascending order; next_index is null
+            after the final frame. No numeric score or metrics in the alpha.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FrameWindow"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/analyses/{run_id}/frames/{frame_index}/image:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: frame_index
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+    get:
+      operationId: getExactFrameImage
+      summary: Read the persisted exact review JPEG matching the frame record
+      description: >-
+        Only a succeeded run is readable. Return the requested persisted JPEG
+        or an error, never a neighboring frame. This request invokes no decode
+        or model. Stale client responses must not replace a newer selection.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Exact frame image.
+          headers:
+            X-Frame-Index:
+              required: true
+              schema:
+                type: integer
+                minimum: 0
+            X-Frame-Timestamp-Us:
+              required: true
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/jobs:
+    get:
+      operationId: listJobs
+      summary: Read queued, active, and recent jobs
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Stable cursor page ordered by created_at then id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobPage"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/jobs/{job_id}:
+    parameters:
+      - $ref: "#/components/parameters/JobId"
+    get:
+      operationId: getJob
+      summary: Read authoritative durable job state
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current persisted state and revision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/jobs/{job_id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/JobId"
+    post:
+      operationId: cancelJob
+      summary: Idempotently request cancellation
+      description: >-
+        Queued jobs become cancelled immediately. Running jobs persist
+        cancel_requested=true and retain running state until worker cleanup.
+        If success committed first, return the terminal succeeded state.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "200":
+          description: Current durable job state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/media/{artifact_id}:
+    parameters:
+      - $ref: "#/components/parameters/ArtifactId"
+    get:
+      operationId: getMedia
+      summary: Serve a registered immutable browser-playable MP4
+      description: >-
+        Require an active session and an artifact belonging to a completed
+        preparation or asset. Resolve only registered paths under the managed
+        root; never accept a filesystem path. Support one byte range and 416
+        for an invalid/unsatisfiable range.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+          description: A single RFC 9110 bytes range.
+      responses:
+        "200":
+          description: Complete media.
+          headers:
+            Accept-Ranges:
+              schema: { type: string, const: bytes }
+            Content-Length:
+              schema: { type: integer, minimum: 0 }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "206":
+          description: One satisfiable byte range.
+          headers:
+            Accept-Ranges:
+              schema: { type: string, const: bytes }
+            Content-Range:
+              schema: { type: string }
+            Content-Length:
+              schema: { type: integer, minimum: 1 }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "416": { $ref: "#/components/responses/InvalidRange" }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: skisense_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { type: string }
+      description: Opaque cursor; bound to descending created_at/id order.
+    PageLimit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    AssetId:
+      name: asset_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ArtifactId:
+      name: artifact_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest: { description: Malformed request., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Unauthorized: { description: Missing or expired session., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Forbidden: { description: Invalid Host, Origin, bootstrap token, or CSRF token., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    NotFound: { description: Unknown or inaccessible resource., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Conflict: { description: Idempotency or resource-state conflict., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    TooLarge: { description: Enforced upload size exceeded., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    UnsupportedMedia: { description: Media class is not supported., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Unprocessable: { description: Invalid fields or corrupt media., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    InvalidRange: { description: Byte range is invalid or unsatisfiable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    StorageFull: { description: Workspace storage is insufficient., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [ready, api_version, workspace_schema_version]
+      properties:
+        ready: { type: boolean, const: true }
+        api_version: { type: string, const: "1" }
+        workspace_schema_version: { type: integer, const: 1 }
+    BootstrapRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 32, maxLength: 256 }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [csrf_token, idle_expires_at]
+      properties:
+        csrf_token: { type: string, minLength: 32 }
+        idle_expires_at: { type: string, format: date-time }
+    DeviceCapability:
+      type: object
+      additionalProperties: false
+      required: [device, available, reason]
+      properties:
+        device: { type: string, enum: [auto, cpu, cuda] }
+        available: { type: boolean }
+        reason: { type: [string, "null"] }
+    MediaLimits:
+      type: object
+      additionalProperties: false
+      required: [max_bytes, max_duration_us, max_width, max_height, max_frames, max_pixel_frames, max_source_fps, max_staging_bytes, workspace_quota_bytes, min_free_before_preparation_bytes, min_free_during_preparation_bytes, max_concurrent_imports, max_concurrent_analyses, max_queued_analyses]
+      properties:
+        max_bytes: { type: integer, const: 536870912 }
+        max_duration_us: { type: integer, const: 300000000 }
+        max_width: { type: integer, const: 3840 }
+        max_height: { type: integer, const: 2160 }
+        max_frames: { type: integer, const: 9000 }
+        max_pixel_frames: { type: integer, const: 20000000000 }
+        max_source_fps: { type: integer, const: 60 }
+        max_staging_bytes: { type: integer, const: 10737418240 }
+        workspace_quota_bytes: { type: integer, const: 21474836480 }
+        min_free_before_preparation_bytes: { type: integer, const: 5368709120 }
+        min_free_during_preparation_bytes: { type: integer, const: 2147483648 }
+        max_concurrent_imports: { type: integer, const: 1 }
+        max_concurrent_analyses: { type: integer, const: 1 }
+        max_queued_analyses: { type: integer, const: 3 }
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required: [api_version, backend, mode, target_mode, devices, media_limits, accepted_media]
+      properties:
+        api_version: { type: string, const: "1" }
+        backend: { type: string, const: yolo26 }
+        mode: { type: string, const: standard }
+        target_mode: { type: string, const: longest }
+        devices:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { $ref: "#/components/schemas/DeviceCapability" }
+        media_limits: { $ref: "#/components/schemas/MediaLimits" }
+        accepted_media:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: string
+            const: mp4-avc8-yuv420p-aac-or-silent-v1
+          description: >-
+            MP4 with one H.264 AVC 8-bit yuv420p video stream, optional AAC
+            audio, square pixels, SDR, no rotation, strictly increasing PTS,
+            and successful full decode/browser playback checks.
+    Asset:
+      type: object
+      additionalProperties: false
+      required: [asset_id, display_name, original_filename, source_sha256, byte_length, width, height, duration_us, validation_state, invalid_reason, created_at]
+      properties:
+        asset_id: { type: string, format: uuid }
+        display_name: { type: string, minLength: 1, maxLength: 255 }
+        original_filename: { type: string, minLength: 1, maxLength: 255 }
+        source_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        byte_length: { type: integer, minimum: 1 }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        duration_us: { type: integer, minimum: 1 }
+        validation_state:
+          type: string
+          enum: [probe_validated, fully_validated, invalid]
+        invalid_reason:
+          anyOf:
+            - $ref: "#/components/schemas/JobError"
+            - type: "null"
+        created_at: { type: string, format: date-time }
+      description: >-
+        Import produces probe_validated, not a full-decode guarantee. A
+        successful preparation makes the asset fully_validated. Late decode
+        failure makes it invalid and exposes a sanitized reason.
+    AssetCleanupRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm_cleanup]
+      properties:
+        confirm_cleanup: { type: boolean, const: true }
+    AssetDetail:
+      type: object
+      additionalProperties: false
+      required: [asset, playback_artifact_id, analyses, next_analysis_cursor]
+      properties:
+        asset: { $ref: "#/components/schemas/Asset" }
+        playback_artifact_id: { type: string, format: uuid }
+        analyses:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/AnalysisSummary" }
+        next_analysis_cursor: { type: [string, "null"] }
+    AssetPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Asset" }
+        next_cursor: { type: [string, "null"] }
+    AnalysisCreate:
+      type: object
+      additionalProperties: false
+      required: [asset_id, backend, mode, target_mode, device]
+      properties:
+        asset_id: { type: string, format: uuid }
+        backend: { type: string, const: yolo26 }
+        mode: { type: string, const: standard }
+        target_mode: { type: string, const: longest }
+        device: { type: string, enum: [auto, cpu, cuda] }
+    EffectiveRequest:
+      type: object
+      additionalProperties: false
+      required: [asset_id, backend, mode, target_mode, requested_device, resolved_device, model_id, visibility_threshold, leg_visibility_threshold, roi_padding]
+      properties:
+        asset_id: { type: string, format: uuid }
+        backend: { type: string, const: yolo26 }
+        mode: { type: string, const: standard }
+        target_mode: { type: string, const: longest }
+        requested_device: { type: string, enum: [auto, cpu, cuda] }
+        resolved_device: { type: string, enum: [cpu, cuda] }
+        model_id: { type: string, minLength: 1 }
+        visibility_threshold: { type: number, minimum: 0, maximum: 1 }
+        leg_visibility_threshold: { type: number, minimum: 0, maximum: 1 }
+        roi_padding: { type: number, minimum: 0 }
+    AnalysisAccepted:
+      type: object
+      additionalProperties: false
+      required: [run_id, job_id, effective_request]
+      properties:
+        run_id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        effective_request: { $ref: "#/components/schemas/EffectiveRequest" }
+    AnalysisSummary:
+      type: object
+      additionalProperties: false
+      required: [run_id, job_id, state, created_at]
+      properties:
+        run_id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        state: { $ref: "#/components/schemas/JobState" }
+        created_at: { type: string, format: date-time }
+    Analysis:
+      type: object
+      additionalProperties: false
+      required: [run_id, asset_id, job, effective_request, media_preparation_id, manifest_artifact_id, playback_artifact_id, selected_track_id, multiple_people_detected]
+      properties:
+        run_id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        job: { $ref: "#/components/schemas/Job" }
+        effective_request: { $ref: "#/components/schemas/EffectiveRequest" }
+        media_preparation_id: { type: [string, "null"], format: uuid }
+        manifest_artifact_id: { type: [string, "null"], format: uuid }
+        playback_artifact_id: { type: string, format: uuid }
+        selected_track_id: { type: [integer, "null"] }
+        multiple_people_detected: { type: boolean }
+      description: >-
+        Manifest and preparation IDs are non-null only after successful
+        publication. The source playback artifact is available after import.
+        Job state is authoritative; this object has no duplicate run-state field.
+    JobState:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - AUTH_REQUIRED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - UNSUPPORTED_MEDIA
+        - CORRUPT_MEDIA
+        - LIMIT_EXCEEDED
+        - DEVICE_UNAVAILABLE
+        - MODEL_UNAVAILABLE
+        - OUT_OF_MEMORY
+        - STORAGE_FULL
+        - WORKER_INTERRUPTED
+        - FRAME_UNAVAILABLE
+        - INVALID_RANGE
+        - INTERNAL_ERROR
+    JobStage:
+      type: [string, "null"]
+      enum: [preparing, scanning, inferring, finalizing, null]
+    JobError:
+      type: object
+      additionalProperties: false
+      required: [code, message, retryable]
+      properties:
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message: { type: string, minLength: 1 }
+        retryable: { type: boolean }
+    Job:
+      type: object
+      additionalProperties: false
+      required: [job_id, run_id, kind, state, stage, revision, processed, total, cancel_requested, error, created_at, started_at, finished_at]
+      properties:
+        job_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        kind: { type: string, const: analysis }
+        state: { $ref: "#/components/schemas/JobState" }
+        stage: { $ref: "#/components/schemas/JobStage" }
+        revision: { type: integer, minimum: 0 }
+        processed: { type: integer, minimum: 0 }
+        total: { type: [integer, "null"], minimum: 0 }
+        cancel_requested: { type: boolean }
+        error:
+          anyOf:
+            - $ref: "#/components/schemas/JobError"
+            - type: "null"
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+      description: >-
+        Every persisted transition or progress update increments revision.
+        Terminal states are immutable. A failed job has an error; succeeded
+        and cancelled are terminal only after cleanup/publication completes.
+    JobPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Job" }
+        next_cursor: { type: [string, "null"] }
+    FrameMapRow:
+      type: object
+      additionalProperties: false
+      required: [frame_index, source_pts, time_base_num, time_base_den, timestamp_us, canonical_width, canonical_height, jpeg_relpath, jpeg_sha256, jpeg_byte_length]
+      properties:
+        frame_index: { type: integer, minimum: 0 }
+        source_pts: { type: integer }
+        time_base_num: { type: integer, minimum: 1 }
+        time_base_den: { type: integer, minimum: 1 }
+        timestamp_us: { type: integer, minimum: 0 }
+        canonical_width: { type: integer, minimum: 2 }
+        canonical_height: { type: integer, minimum: 2 }
+        jpeg_relpath: { type: string, minLength: 1 }
+        jpeg_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        jpeg_byte_length: { type: integer, minimum: 1 }
+      description: >-
+        One row per presentation-order frame. The first timestamp_us is zero;
+        later values increase strictly. Paths are server-generated descendants
+        of the immutable preparation, not client-provided filesystem paths.
+    FrameIndex:
+      type: object
+      additionalProperties: false
+      required: [schema_version, run_id, byte_offsets]
+      properties:
+        schema_version: { type: integer, const: 1 }
+        run_id: { type: string, format: uuid }
+        byte_offsets:
+          type: array
+          minItems: 1
+          maxItems: 9000
+          items: { type: integer, minimum: 0 }
+      description: >-
+        Byte offsets into UTF-8 frames.jsonl in frame_index order. The first
+        offset is zero; every offset points to a complete Frame JSON line.
+    RunManifest:
+      type: object
+      additionalProperties: false
+      required: [schema_version, run_id, asset_id, media_preparation_id, source_sha256, source_width, source_height, canonical_width, canonical_height, frame_count, duration_us, decode_policy_version, frame_map_sha256, frame_records_sha256, model_id, model_sha256, resolved_device, effective_request, selected_track_id, multiple_people_detected, analysis_capability, scoring_contract_id, scoring_unavailable_reason, source_code_revision, software_versions, created_at]
+      properties:
+        schema_version: { type: integer, const: 1 }
+        run_id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        media_preparation_id: { type: string, format: uuid }
+        source_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        source_width: { type: integer, minimum: 1 }
+        source_height: { type: integer, minimum: 1 }
+        canonical_width: { type: integer, minimum: 2 }
+        canonical_height: { type: integer, minimum: 2 }
+        frame_count: { type: integer, minimum: 1, maximum: 9000 }
+        duration_us: { type: integer, minimum: 1 }
+        decode_policy_version: { type: string, const: "1" }
+        frame_map_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        frame_records_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        model_id: { type: string, minLength: 1 }
+        model_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        resolved_device: { type: string, enum: [cpu, cuda] }
+        effective_request: { $ref: "#/components/schemas/EffectiveRequest" }
+        selected_track_id: { type: [integer, "null"] }
+        multiple_people_detected: { type: boolean }
+        analysis_capability: { type: string, const: pose_geometry_only }
+        scoring_contract_id: { type: "null" }
+        scoring_unavailable_reason: { type: string, const: contract_pending }
+        source_code_revision: { type: string, minLength: 1 }
+        software_versions:
+          type: object
+          additionalProperties: { type: string, minLength: 1 }
+          required: [python, pytorch, ultralytics, opencv, ffmpeg, ffprobe]
+        created_at: { type: string, format: date-time }
+      description: >-
+        Persisted immutable manifest.json for a succeeded run. A missing model
+        digest or a failed file-hash validation prevents publication.
+    Point2D:
+      type: object
+      additionalProperties: false
+      required: [joint_index, joint_name, x, y, visibility]
+      properties:
+        joint_index: { type: integer, minimum: 0, maximum: 16 }
+        joint_name: { type: string, minLength: 1 }
+        x: { type: [number, "null"] }
+        y: { type: [number, "null"] }
+        visibility: { type: [number, "null"], minimum: 0, maximum: 1 }
+      description: >-
+        x and y are both finite numbers or both null. The ordered 17 points
+        use the COCO-17 names and indices in pose_topology.py. Coordinates are
+         canonical preparation pixels, not source, ROI or display pixels.
+    Bbox:
+      type: array
+      prefixItems:
+        - { type: number }
+        - { type: number }
+        - { type: number, exclusiveMinimum: 0 }
+        - { type: number, exclusiveMinimum: 0 }
+      minItems: 4
+      maxItems: 4
+       description: Finite canonical-preparation-pixel x, y, width, height.
+    Target:
+      type: object
+      additionalProperties: false
+      required: [track_id, bbox_xywh]
+      properties:
+        track_id: { type: integer }
+        bbox_xywh: { $ref: "#/components/schemas/Bbox" }
+    Pose:
+      type: object
+      additionalProperties: false
+      required: [topology, points_2d_px, points_3d]
+      properties:
+        topology: { type: string, const: coco17 }
+        points_2d_px:
+          type: array
+          minItems: 17
+          maxItems: 17
+          items: { $ref: "#/components/schemas/Point2D" }
+        points_3d: { type: "null" }
+    Frame:
+      type: object
+      additionalProperties: false
+      required: [frame_index, timestamp_us, status, target, pose, crop_xywh, analysis_capability, metrics, score]
+      properties:
+        frame_index: { type: integer, minimum: 0 }
+        timestamp_us: { type: integer, minimum: 0 }
+        status: { type: string, enum: [pose_available, no_person, target_missing, pose_unavailable] }
+        target:
+          anyOf:
+            - $ref: "#/components/schemas/Target"
+            - type: "null"
+        pose:
+          anyOf:
+            - $ref: "#/components/schemas/Pose"
+            - type: "null"
+        crop_xywh:
+          anyOf:
+            - $ref: "#/components/schemas/Bbox"
+            - type: "null"
+        analysis_capability: { type: string, const: pose_geometry_only }
+        metrics: { type: "null" }
+        score: { type: "null" }
+      description: >-
+        pose_available requires target and pose. pose_unavailable requires
+        target and null pose. no_person and target_missing require both null.
+        Every decoded frame has exactly one record; no numeric angle, grade,
+        or score is calculated or serialized in this alpha.
+    FrameWindow:
+      type: object
+      additionalProperties: false
+      required: [run_id, start_index, items, next_index]
+      properties:
+        run_id: { type: string, format: uuid }
+        start_index: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 120
+          items: { $ref: "#/components/schemas/Frame" }
+        next_index: { type: [integer, "null"], minimum: 0 }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, retryable, request_id, details]
+      properties:
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message: { type: string, minLength: 1 }
+        retryable: { type: boolean }
+        request_id: { type: string, minLength: 1 }
+        details: { type: object, additionalProperties: true }
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
