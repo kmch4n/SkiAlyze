@@ -542,43 +542,49 @@ def build_longest_track_plan(
 ) -> Optional[TargetTrackPlan]:
     """Pre-scan the video and lock onto the longest visible person track."""
     cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        log_message(f"Warning: could not open video for target selection: {video_path}")
-        return None
+    pbar = None
+    try:
+        if not cap.isOpened():
+            log_message(f"Warning: could not open video for target selection: {video_path}")
+            return None
 
-    tracker = create_deepsort_tracker(device_str)
-    stats_by_id: Dict[int, TrackStats] = {}
-    bboxes_by_track: Dict[int, Dict[int, BBox]] = {}
-    frame_number = 0
+        tracker = create_deepsort_tracker(device_str)
+        stats_by_id: Dict[int, TrackStats] = {}
+        bboxes_by_track: Dict[int, Dict[int, BBox]] = {}
+        frame_number = 0
 
-    pbar = tqdm(total=total_frames, desc="Selecting target", unit="frame")
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
+        pbar = tqdm(total=total_frames, desc="Selecting target", unit="frame")
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
 
-        frame_number += 1
-        pbar.update(1)
+            frame_number += 1
+            pbar.update(1)
 
-        rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
-        detections = [([x, y, w, h], 1.0, 'person') for (x, y, w, h) in rects]
-        tracks = tracker.update_tracks(detections, frame=frame)
+            rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
+            detections = [([x, y, w, h], 1.0, 'person') for (x, y, w, h) in rects]
+            tracks = tracker.update_tracks(detections, frame=frame)
 
-        for track in tracks:
-            if not track.is_confirmed():
-                continue
-            bbox = ltrb_to_xywh(track.to_ltrb(), width, height)
-            if bbox is None:
-                continue
+            for track in tracks:
+                if not track.is_confirmed():
+                    continue
+                bbox = ltrb_to_xywh(track.to_ltrb(), width, height)
+                if bbox is None:
+                    continue
 
-            track_id = int(track.track_id)
-            stats = stats_by_id.setdefault(track_id, TrackStats(track_id=track_id))
-            matched = getattr(track, "time_since_update", 0) == 0
-            stats.update(frame_number, bbox, width, height, matched=matched)
-            bboxes_by_track.setdefault(track_id, {})[frame_number] = bbox
+                track_id = int(track.track_id)
+                stats = stats_by_id.setdefault(track_id, TrackStats(track_id=track_id))
+                matched = getattr(track, "time_since_update", 0) == 0
+                stats.update(frame_number, bbox, width, height, matched=matched)
+                bboxes_by_track.setdefault(track_id, {})[frame_number] = bbox
 
-    pbar.close()
-    cap.release()
+    finally:
+        try:
+            if pbar is not None:
+                pbar.close()
+        finally:
+            cap.release()
 
     if not stats_by_id:
         log_message("Warning: no confirmed tracks found; falling back to largest-person target.")
