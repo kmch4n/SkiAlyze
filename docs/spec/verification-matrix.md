@@ -21,7 +21,7 @@ This document maps important behavioral claims to ownership, existing evidence a
 | BACK-01 | YOLO11/26 COCO-17 normalization and ROI person association | `yolo11_backend.py`, `pose_topology.py` | Code; `tests/test_pose_comparison.py` includes ROI association | Real footage, edge cases |
 | BACK-02 | SAM3D 63 MHR landmarks, 3D estimates, synthetic visibility | `sam3d_backend.py`, `pose_topology.py` | Code; no current CUDA execution evidence | Gated model integration, occlusions |
 | SCORE-01 | Angle evaluators and 100/50/0 mean over available metrics | `pose_analyzer.py` | Code; no dedicated scoring-boundary tests | [#19](https://github.com/kmch4n/SkiSense/issues/19) |
-| SCORE-02 | Shoulder line raw atan2 may wrap near 180° | `pose_analyzer.py` | Code; known deviation | [#12](https://github.com/kmch4n/SkiSense/issues/12) |
+| SCORE-02 | Shoulder tilt is the folded undirected line angle in [−90°, 90°], positive when the right shoulder is higher on screen (scoring revision 2) | `pose_analyzer.py` | Unit: `tests/test_pose_analyzer.py`, executed 2026-11-29 (Windows, `.venv`, CPU path). Model: `input/skier.jpg` re-check on CUDA, where revision 1 read −166.7° / −173.1° / −163.8° and revision 2 reads 13.3° / 6.9° / 16.2° (YOLO26 / YOLO11 / SAM3D) | [#12](https://github.com/kmch4n/SkiSense/issues/12); degenerate geometry [#25](https://github.com/kmch4n/SkiSense/issues/25) |
 | SCORE-03 | COCO ankle N/A; 0.0 output sentinel distinct from grade | `pose_analyzer.py`, `main.py` | Code | Missing-data/boundary test |
 | ZOOM-01 | Immediate area-based crop; reuse last target up to 29 missing frames | `zoom_tracker.py` | Code | Edge crop and timeout tests |
 | ZOOM-02 | Rendering transforms ROI→source→crop and uses per-topology edges | `main.py` | Code | Deterministic image/zoom tests |
@@ -46,7 +46,7 @@ The following new contract families are proposed. Accept individual contract sli
 | WEB-U01–U05 | [Review workspace](web/review-workspace.md) | WEB-T04, T05, T08, T09 |
 | WEB-V01–V03 | [Delivery and verification](web/delivery-and-verification.md) | All applicable release gates; reference host and limits pending risk spikes |
 
-Existing IDs and Issue links above remain active. Resolve OUT-01, VID-01 / #15 and the shoulder-tilt defect #12 before affected Web behavior is enabled; score-validation work #19 remains distinct from UI correctness.
+Existing IDs and Issue links above remain active. Resolve OUT-01 and VID-01 / #15 before affected Web behavior is enabled. The shoulder-tilt defect #12 is addressed by SCORE-02 (scoring revision 2). Score-validation work #19 remains distinct from UI correctness.
 
 ## Existing test commands
 
@@ -59,7 +59,7 @@ python -m unittest discover -s tests -p 'test_docs_links.py' -v
 python -m unittest discover -s tests -v
 ```
 
-The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, plus relative Markdown links. They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
+The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, shoulder-tilt folding and its grading thresholds, plus relative Markdown links. They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
 
 ## Traceability maintenance
 
