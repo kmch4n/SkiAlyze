@@ -18,6 +18,7 @@ from .config import (
 from ._logging import DEBUG, SuppressStderr
 from .backends import get_backend
 from .pose_topology import MHR_BODY, PoseTopology
+from .target_selection import StickyLargestTargetSelector
 from .zoom_tracker import ZoomTracker
 
 import inspect
@@ -37,6 +38,10 @@ with SuppressStderr():
     from deep_sort_realtime.deepsort_tracker import DeepSort
     from ultralytics import YOLO
     from .pose_analyzer import COLORS
+
+
+class VideoOutputError(RuntimeError):
+    """Raised when the annotated video cannot be produced (Issue #17)."""
 
 
 def log_message(message: str):
@@ -498,7 +503,7 @@ def build_longest_track_plan(
 
     selected_stats = choose_longest_track(stats_by_id)
     if selected_stats is None:
-        log_message("Warning: no confirmed tracks found; falling back to largest-person zoom.")
+        log_message("Warning: no confirmed tracks found; falling back to largest-person target.")
         return None
 
     coverage = selected_stats.frames_seen / max(1, total_frames) * 100
@@ -558,12 +563,19 @@ def pose_result_for_bbox(
 def select_primary_fast_pose(
     pose_results: list[tuple[dict, dict]],
     target_bbox: Optional[BBox] = None,
+    require_target: bool = False,
 ) -> Optional[tuple[dict, dict]]:
-    """Select the target pose result from full-frame pose results."""
+    """Select the target pose result from full-frame pose results.
+
+    With ``require_target`` (an active ``longest`` plan), a frame without a
+    planned bbox has no target; another person is never substituted.
+    """
     if not pose_results:
         return None
     if target_bbox is not None:
         return pose_result_for_bbox(pose_results, target_bbox)
+    if require_target:
+        return None
     return max(
         pose_results,
         key=lambda item: bbox_area(item[0].get("detection_bbox")),
@@ -604,6 +616,7 @@ def process_fast_frame(
     width: int,
     height: int,
     target_bbox: Optional[BBox] = None,
+    require_target: bool = False,
 ):
     """Process one frame with full-frame pose inference only.
 
@@ -611,7 +624,7 @@ def process_fast_frame(
     calls; the backend's own full-frame path handles person localisation.
     """
     pose_results = pose_backend.estimate_full_frame(frame)
-    primary = select_primary_fast_pose(pose_results, target_bbox)
+    primary = select_primary_fast_pose(pose_results, target_bbox, require_target)
     primary_entry = primary[0] if primary is not None else None
     current_analysis = primary[1] if primary is not None else None
 
@@ -637,6 +650,43 @@ def process_fast_frame(
     return output_frame, current_analysis
 
 
+def process_normal_frame(
+    frame,
+    pose_results: list[tuple[dict, dict]],
+    zoom_tracker,
+    width: int,
+    height: int,
+    target_bbox: Optional[BBox],
+):
+    """Render one normal-mode frame for an already selected target bbox.
+
+    The target is chosen before this call and independently of zoom, so the
+    panel, bbox and skeleton always describe the same matched pose. Zoom
+    only changes the crop.
+    """
+    target_result = pose_result_for_bbox(pose_results, target_bbox)
+    target_entry = target_result[0] if target_result is not None else None
+    analysis = target_result[1] if target_result is not None else None
+
+    if zoom_tracker is not None:
+        target_center = (
+            frame_center_from_entry(target_entry)
+            if target_entry is not None else None
+        )
+        output_frame, zoom_info = zoom_tracker.process_bbox(
+            frame,
+            target_bbox,
+            target_center,
+        )
+    else:
+        output_frame = frame.copy()
+        zoom_info = identity_zoom_info(width, height)
+
+    draw_target_overlay(output_frame, target_bbox, target_entry, zoom_info)
+    draw_info_panel(output_frame, analysis)
+    return output_frame, analysis
+
+
 def process_video(
     video_file: str = None,
     high_precision: bool = False,
@@ -650,7 +700,9 @@ def process_video(
         video_file: Video filename in input/ directory. Defaults to "video.mp4".
         high_precision: If True, use frame interpolation for higher accuracy.
         fast_mode: If True, run full-frame pose estimation without Deep SORT.
-        target_mode: "longest" locks zoom to the longest visible track.
+        target_mode: "longest" follows the longest visible track; "largest"
+            follows the sticky tracked (normal) or largest (fast) person.
+            Independent of zoom.
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
             ``SKISENSE_POSE_BACKEND`` when given.
     """
@@ -689,7 +741,7 @@ def process_video(
     else:
         log_message("  - YOLO: CPU")
 
-    if fast_mode and target_mode == "longest" and ZOOM_ENABLED:
+    if fast_mode and target_mode == "longest":
         log_message("  - Deep SORT: first-pass target selection")
         log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
     elif fast_mode:
@@ -742,10 +794,27 @@ def process_video(
     best_shot_path = os.path.join(output_dir, "best_shot.jpg")
     input_copy_path = os.path.join(output_dir, "video.mp4")
 
-    shutil.copy2(video_path, input_copy_path)
-
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
     out = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
+    if not out.isOpened():
+        log_message(
+            "Error: could not open video writer "
+            f"(path={output_video_path}, codec=mp4v, fps={fps}, "
+            f"size={width}x{height}). Check that this OpenCV build supports "
+            "mp4v and that the output directory is writable."
+        )
+        out.release()
+        cap.release()
+        pose_backend.close()
+        try:
+            if not os.listdir(output_dir):
+                os.rmdir(output_dir)
+        except OSError as exc:
+            # Cleanup is best effort; never hide the writer failure.
+            log_message(f"Warning: could not remove {output_dir}: {exc}")
+        raise VideoOutputError(f"Could not open video writer: {output_video_path}")
+
+    shutil.copy2(video_path, input_copy_path)
 
     zoom_tracker = None
     if ZOOM_ENABLED:
@@ -774,13 +843,14 @@ def process_video(
         yolo_device, yolo_half = "cpu", False
 
     yolo_model = None
-    if not fast_mode or (ZOOM_ENABLED and target_mode == "longest"):
+    if not fast_mode or target_mode == "longest":
         yolo_model = load_yolo_model(DEVICE, USE_CUDA)
 
     start_time = time.time()
     target_plan = None
     active_target_mode = target_mode
-    if ZOOM_ENABLED and target_mode == "longest":
+    # The pre-scan defines ``longest`` regardless of zoom (Issue #15).
+    if target_mode == "longest":
         log_message("主対象選択: 最長出演 track を事前解析しています")
         target_plan = build_longest_track_plan(
             video_path,
@@ -798,8 +868,10 @@ def process_video(
     tracker = None
     if not fast_mode and active_target_mode == "largest":
         tracker = create_deepsort_tracker(DEVICE_STR)
+    target_selector = StickyLargestTargetSelector()
 
     latest_pose_analysis = None
+    frames_written = 0
     best_score = -1
     best_frame = None
     best_frame_number = 0
@@ -829,9 +901,9 @@ def process_video(
         pbar.update(1)
 
         if fast_mode:
+            planned = target_plan is not None and active_target_mode == "longest"
             target_bbox = (
-                target_plan.bbox_for_frame(current_frame)
-                if target_plan is not None and active_target_mode == "longest" else None
+                target_plan.bbox_for_frame(current_frame) if planned else None
             )
             output_frame, latest_pose_analysis = process_fast_frame(
                 frame,
@@ -840,6 +912,7 @@ def process_video(
                 width,
                 height,
                 target_bbox,
+                require_target=planned,
             )
         else:
             rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
@@ -857,37 +930,20 @@ def process_video(
                 if entry is not None and analysis is not None:
                     pose_results.append((entry, analysis))
 
-            output_frame = frame.copy()
-            current_pose_analysis = None
-            target_bbox = None
-            target_entry = None
-            if zoom_tracker is not None:
-                if active_target_mode == "longest" and target_plan is not None:
-                    target_bbox = target_plan.bbox_for_frame(current_frame)
-                else:
-                    target_bbox = zoom_tracker.select_main_target(tracks, rects)
-
-                target_result = pose_result_for_bbox(pose_results, target_bbox)
-                target_entry = target_result[0] if target_result is not None else None
-                current_pose_analysis = target_result[1] if target_result is not None else None
-                target_center = (
-                    frame_center_from_entry(target_entry)
-                    if target_entry is not None else None
-                )
-                output_frame, zoom_info = zoom_tracker.process_bbox(
-                    frame,
-                    target_bbox,
-                    target_center,
-                )
+            # Step 2: Select the target independently of zoom (Issue #15).
+            if active_target_mode == "longest" and target_plan is not None:
+                target_bbox = target_plan.bbox_for_frame(current_frame)
             else:
-                zoom_info = identity_zoom_info(width, height)
-                if pose_results:
-                    current_pose_analysis = pose_results[0][1]
+                target_bbox = target_selector.select(tracks)
 
-            latest_pose_analysis = current_pose_analysis
-
-            draw_target_overlay(output_frame, target_bbox, target_entry, zoom_info)
-            draw_info_panel(output_frame, latest_pose_analysis)
+            output_frame, latest_pose_analysis = process_normal_frame(
+                frame,
+                pose_results,
+                zoom_tracker,
+                width,
+                height,
+                target_bbox,
+            )
 
         if latest_pose_analysis and latest_pose_analysis['score'] > best_score:
             best_score = latest_pose_analysis['score']
@@ -895,6 +951,7 @@ def process_video(
             best_frame_number = current_frame
 
         out.write(output_frame)
+        frames_written += 1
 
         if SHOW_GUI:
             cv2.imshow("Ski Video - Pose & Tracking", output_frame)
@@ -916,14 +973,26 @@ def process_video(
     seconds = elapsed_seconds % 60
     elapsed_str = f"{minutes}分{seconds}秒" if minutes > 0 else f"{seconds}秒"
 
-    log_message(f"出力先: {output_dir}")
-    log_message(f"処理が完了しました ({elapsed_str})")
-
     cap.release()
     out.release()
     pose_backend.close()
     if SHOW_GUI:
         cv2.destroyAllWindows()
+
+    output_size = (
+        os.path.getsize(output_video_path)
+        if os.path.isfile(output_video_path) else 0
+    )
+    if frames_written == 0 or output_size == 0:
+        log_message(
+            "Error: annotated video was not produced "
+            f"(frames_written={frames_written}, file_bytes={output_size}, "
+            f"path={output_video_path})"
+        )
+        raise VideoOutputError(f"Annotated video was not produced: {output_video_path}")
+
+    log_message(f"出力先: {output_dir}")
+    log_message(f"処理が完了しました ({elapsed_str})")
 
 
 # Backward-compatible alias

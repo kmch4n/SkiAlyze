@@ -1,4 +1,7 @@
-"""The regular pipeline must select a usable pose model for each run."""
+"""The regular pipeline must select a usable pose model for each run.
+
+Contracts: CLI-01
+"""
 
 import unittest
 from unittest.mock import patch

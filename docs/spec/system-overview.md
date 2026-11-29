@@ -44,16 +44,16 @@ flowchart TD
     O --> P[Per-model overlays HTML and results JSON]
 ```
 
-The graph is conceptual, not a promise that all modes run each stage. In normal video with `largest` and zoom disabled, Deep SORT still runs on every frame, but its tracks are not used for target rendering or analysis selection. With `longest` and zoom disabled, neither a pre-scan nor per-frame tracking runs. In particular, `--fast` ordinarily bypasses per-frame YOLOv8x and Deep SORT, but **`--fast --target-mode longest` with zoom enabled performs a separate YOLO/Deep SORT pre-scan**. See [video-processing.md](video-processing.md).
+The graph is conceptual, not a promise that all modes run each stage. Target selection does not depend on zoom ([#15](https://github.com/kmch4n/SkiSense/issues/15)). `longest` always runs a separate YOLO/Deep SORT pre-scan, and normal video with active `largest` runs Deep SORT on every frame. `--fast` bypasses per-frame YOLOv8x and Deep SORT, but **`--fast --target-mode longest` still performs the pre-scan**. See [video-processing.md §3.1](video-processing.md#31-target-selection-contract).
 
 ## 4. Mode matrix
 
 | Aspect | Normal video | Fast video | Still image | Model comparison |
 | --- | --- | --- | --- | --- |
-| Separate YOLOv8x person detection | Every frame | Only initial longest-track pre-scan when enabled | Once | Each sampled frame |
-| Deep SORT | Pre-scan for `longest` with zoom enabled; per-frame for active `largest` regardless of zoom | Only `longest` pre-scan with zoom enabled | No | No |
+| Separate YOLOv8x person detection | Every frame | Only the `longest` pre-scan | Once | Each sampled frame |
+| Deep SORT | Pre-scan for `longest`; per-frame for active `largest` | Only the `longest` pre-scan | No | No |
 | Pose inference | Per detected bbox via `estimate` | `estimate_full_frame` | Largest detected bbox via `estimate` | Shared bbox via `estimate` for each selected model |
-| Subject choice | Tracked target if zoom enabled; zoom-off defect | Pre-scan bbox match or largest pose bbox | Largest detection | Largest YOLOv8x detection in each sample |
+| Subject choice | Pre-scan plan bbox or sticky tracked target, independent of zoom; no substitute when missing | Pre-scan plan bbox (no substitute when missing) or largest pose bbox | Largest detection | Largest YOLOv8x detection in each sample |
 | Zoom / info panel | Optional / yes when analysis exists | Optional / yes when analysis exists | Identity coordinates / yes when analysis exists | Fixed display crop, no skiing score |
 | Output | Video + optional best frame | Video + optional best frame | JPEG | HTML, JSON, JPEGs |
 
@@ -104,4 +104,4 @@ A normal or fast video run creates one selected backend, and optionally YOLOv8x/
 
 ## 8. Confidence, compatibility and non-goals
 
-The codebase contains explicit limitations and unverified claims, collected in the [verification matrix](verification-matrix.md). Notably, `--high` is a no-op; zoom-off normal-video target drawing differs from intended behavior; SAM3D full-frame lacks a detector; MP4 write success is unchecked; scoring thresholds are unvalidated. Throughput, relative model quality, real-time operation and cross-platform SAM3D compatibility have **not** been established by this source review.
+The codebase contains explicit limitations and unverified claims, collected in the [verification matrix](verification-matrix.md). Notably, `--high` is a no-op; SAM3D full-frame lacks a detector; MP4 write success is unchecked; scoring thresholds are unvalidated. Throughput, relative model quality, real-time operation and cross-platform SAM3D compatibility have **not** been established by this source review.

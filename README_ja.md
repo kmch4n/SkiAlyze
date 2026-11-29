@@ -43,7 +43,7 @@ pip install -r requirements-sam3d.txt
 
 ```bash
 python run.py video.mp4                          # 動画を処理（既定 input/video.mp4）
-python run.py --fast video.mp4                   # 全画面姿勢推定（longest＋ズーム有効時は事前追跡あり）
+python run.py --fast video.mp4                   # 全画面姿勢推定（longest では事前追跡あり）
 python run.py --pose-backend sam3d video.mp4     # 3D エンジン（CUDA 必須）
 python run.py --pose-backend yolo11 video.mp4    # 従来の 2D エンジン
 python run.py skier.jpg --image                  # 静止画を処理
@@ -98,11 +98,11 @@ YOLO26 も足先ランドマークがないため、足首角度は `N/A` とな
 
 ## アーキテクチャ
 
-通常動画モードは以下の3段階で構成する。高速モードは各フレームの検出・追跡を省略する場合があり、`longest`＋ズーム有効時は別途事前走査する。
+通常動画モードは以下の3段階で構成する。高速モードは各フレームの検出・追跡を省略する場合があり、`longest`のときは別途事前走査する。
 
 1. **検出・トラッキング** — YOLOv8xで人物を検出し、必要に応じてDeep SORTで追跡対象を選ぶ
 2. **骨格推定** — 選択された backend がキーポイントを返し（SAM 3D Body は 3D + 2D、YOLO11/YOLO26 は 2D）、`pose_analyzer` が関節角度を評価
-3. **描画** — ズーム有効時は`ZoomTracker`がbbox面積に基づいて即時にcropを変更する（設定上のスムージングは現行では未使用）。骨格・bboxを`transform_point_to_zoom()`経由で描画し、情報パネルを重畳する。ズーム無効時の既知の不具合は[Issue #15](https://github.com/kmch4n/SkiSense/issues/15)参照。
+3. **描画** — ズーム有効時は`ZoomTracker`がbbox面積に基づいて即時にcropを変更する（設定上のスムージングは現行では未使用）。骨格・bboxを`transform_point_to_zoom()`経由で描画し、情報パネルを重畳する。ズームが変えるのはcropだけで、選ばれて描画される人物はズームの有無で変わらない（[Issue #15](https://github.com/kmch4n/SkiSense/issues/15)）。
 
 主要モジュール: `config.py` / `pose_topology.py` / `backends/` / `pose_analyzer.py` / `zoom_tracker.py` / `main.py` / `image_processor.py`。
 

@@ -1,4 +1,7 @@
-"""Behavioral checks for the pose model comparison workflow."""
+"""Behavioral checks for the pose model comparison workflow.
+
+Contracts: CMP-01, CMP-03, BACK-01
+"""
 
 import unittest
 from unittest.mock import patch

@@ -19,7 +19,7 @@ Examples:
     python run.py                          # Video: default input/video.mp4
     python run.py --high                   # Video: high precision mode
     python run.py --fast                   # Video: fast mode
-    python run.py --target-mode largest    # Video: legacy largest-person zoom
+    python run.py --target-mode largest    # Video: largest-person target
     python run.py --pose-backend sam3d     # Video: 3D pose engine
     python run.py my_ski_video.mp4         # Video: specific file
     python run.py skier.jpg --image        # Image: input/skier.jpg
@@ -28,9 +28,11 @@ Configuration:
     Edit .env (see .env.example) to change settings.
 """
 import argparse
+import sys
 
 from src.skisense import process_image, process_video
 from src.skisense.backends import AVAILABLE_BACKENDS
+from src.skisense.main import VideoOutputError
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
@@ -87,10 +89,14 @@ if __name__ == "__main__":
     else:
         if args.high and args.fast:
             parser.error("--high cannot be combined with --fast")
-        process_video(
-            video_file=args.input_file,
-            high_precision=args.high,
-            fast_mode=args.fast,
-            target_mode=args.target_mode,
-            pose_backend_name=args.pose_backend,
-        )
+        try:
+            process_video(
+                video_file=args.input_file,
+                high_precision=args.high,
+                fast_mode=args.fast,
+                target_mode=args.target_mode,
+                pose_backend_name=args.pose_backend,
+            )
+        except VideoOutputError:
+            # The cause is already logged by process_video.
+            sys.exit(1)

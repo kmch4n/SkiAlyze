@@ -50,15 +50,23 @@ def calculate_angle(a, b, c):
 
 
 def calculate_horizontal_angle(p1, p2):
-    """
-    Calculate angle between line p1-p2 and horizontal
+    """Return the signed tilt of the undirected line p1-p2 from horizontal.
+
+    The magnitude does not depend on which point lies on the image left,
+    so a level shoulder line reads 0 degrees in frontal and back views
+    alike (Issue #12).
+
+    Parameters:
+        p1: Image point (x, y), the left shoulder for shoulder tilt
+        p2: Image point (x, y), the right shoulder for shoulder tilt
 
     Returns:
-        Angle in degrees (positive = right side higher)
+        Angle in degrees within [-90, 90]; positive when p2 is higher on
+        screen (smaller image y) than p1.
     """
     dx = p2[0] - p1[0]
-    dy = p2[1] - p1[1]
-    return math.degrees(math.atan2(dy, dx))
+    dy = p1[1] - p2[1]
+    return math.degrees(math.atan2(dy, abs(dx)))
 
 
 def get_landmark_point(landmarks, index, width, height):

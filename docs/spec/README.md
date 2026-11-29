@@ -50,6 +50,7 @@ Use these labels precisely in Issues, specs, and PRs:
 - **Implemented:** implementation is present, but this alone does not prove its correctness.
 - **Verified:** accompanied by specific reproducible test or real-model evidence, with scope, environment, and result.
 - **Known deviation:** current code does not meet the intended behavior; link to an Issue rather than rewriting history.
+- **Retired:** a contract whose behavior was removed. Its verification-matrix row stays, marked `**Retired**` in the status column, so the ID is never reused, and no test may declare it ([change-protocol.md §6](change-protocol.md#6-test-lifecycle)).
 
 This baseline was prepared from the tracked Python, tests, configuration, and documentation at the stated commit. It is not a runtime acceptance report. In particular, **0–100 is a heuristic relative feedback score, not a validated skiing grade**. SAM 3D Body produces estimated monocular 3D joints, not ground-truth angles. Never compare scores across backends without defining a common measurement and calibration procedure.
 
