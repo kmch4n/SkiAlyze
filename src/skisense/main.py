@@ -17,11 +17,20 @@ from .config import (
 )
 from ._logging import DEBUG, SuppressStderr
 from .backends import get_backend
+from .errors import (
+    InputError,
+    OutputError,
+    ProcessingInterrupted,
+    SkiSenseError,
+    UnsupportedModeError,
+    VideoOutputError,
+)
 from .pose_topology import MHR_BODY, PoseTopology
 from .target_selection import StickyLargestTargetSelector
 from .zoom_tracker import ZoomTracker
 
 import inspect
+import math
 import os
 import shutil
 import time
@@ -40,14 +49,51 @@ with SuppressStderr():
     from .pose_analyzer import COLORS
 
 
-class VideoOutputError(RuntimeError):
-    """Raised when the annotated video cannot be produced (Issue #17)."""
-
-
 def log_message(message: str):
     """Print timestamped log message."""
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{timestamp}] {message}")
+
+
+def open_video_input(video_path: str) -> Tuple["cv2.VideoCapture", float, int, int, int]:
+    """Open and validate an input video before any model is loaded.
+
+    Returns ``(capture, fps, width, height, total_frames)``. Raises
+    ``InputError`` (after releasing the capture) when the file is missing,
+    cannot be opened, or has non-finite/non-positive FPS or a non-positive
+    size (docs/spec/output-and-failure-semantics.md §3.2).
+    """
+    if not os.path.isfile(video_path):
+        log_message(f"Error: input video not found: {video_path}")
+        raise InputError(f"Input video not found: {video_path}")
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        cap.release()
+        log_message(f"Error: Could not open video: {video_path}")
+        raise InputError(f"Could not open video: {video_path}")
+
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+    invalid_fields = []
+    if not fps or not math.isfinite(fps) or fps <= 0:
+        invalid_fields.append(f"fps={fps}")
+    if width <= 0:
+        invalid_fields.append(f"width={width}")
+    if height <= 0:
+        invalid_fields.append(f"height={height}")
+    if invalid_fields:
+        cap.release()
+        log_message(
+            "Error: invalid video metadata "
+            f"({', '.join(invalid_fields)}) for {video_path}"
+        )
+        raise InputError(f"Invalid video metadata ({', '.join(invalid_fields)}): {video_path}")
+
+    return cap, fps, width, height, total_frames
 
 
 # Module-level alias for callers that import the active skeleton edges.
@@ -714,270 +760,278 @@ def process_video(
     if target_mode not in ("longest", "largest"):
         raise ValueError(f"Unsupported target_mode: {target_mode}")
 
-    DEVICE, USE_CUDA, DEVICE_STR = resolve_device(DEVICE_PREFERENCE)
-
-    if DEVICE_STR == "cuda":
-        torch.backends.cudnn.benchmark = True
-
-    log_message(f"Using device: {DEVICE_STR.upper()}")
-    if USE_CUDA:
-        log_message(f"GPU acceleration: enabled ({DEVICE})")
-
-    pose_backend = get_backend(
-        running_mode="video",
-        device=DEVICE,
-        use_gpu=USE_CUDA,
-        device_str=DEVICE_STR,
-        backend=pose_backend_name,
-    )
-
-    log_message("=" * 40)
-    log_message("Component configuration:")
-
-    if DEVICE_STR == "cuda":
-        log_message("  - YOLO: CUDA GPU (half=True)")
-    elif DEVICE_STR == "mps":
-        log_message("  - YOLO: MPS GPU (half=False)")
-    else:
-        log_message("  - YOLO: CPU")
-
-    if fast_mode and target_mode == "longest":
-        log_message("  - Deep SORT: first-pass target selection")
-        log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
-    elif fast_mode:
-        log_message("  - Deep SORT: disabled (fast mode)")
-        log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
-    elif DEVICE_STR == "cuda":
-        log_message("  - Deep SORT: CUDA GPU")
-    else:
-        log_message("  - Deep SORT: CPU" + (" (MPS not supported)" if DEVICE_STR == "mps" else ""))
-
-    log_message(f"  - Pose: {pose_backend.display_name}")
-    log_message(f"  - Target selection: {target_mode}")
-    log_message("=" * 40)
-
+    # Validate the input before loading any model (Issue #24).
     video_path = os.path.join(INPUT_DIR, video_file)
-    cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        log_message(f"Error: Could not open video: {video_path}")
-        pose_backend.close()
-        return
+    cap, fps, width, height, total_frames = open_video_input(video_path)
 
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    pose_backend = None
+    out = None
+    output_dir = None
+    interrupted = False
     current_frame = 0
-
-    invalid_fields = []
-    if not fps or fps <= 0:
-        invalid_fields.append(f"fps={fps}")
-    if width <= 0:
-        invalid_fields.append(f"width={width}")
-    if height <= 0:
-        invalid_fields.append(f"height={height}")
-    if invalid_fields:
-        log_message(
-            "Error: invalid video metadata "
-            f"({', '.join(invalid_fields)}) for {video_path}"
-        )
-        cap.release()
-        pose_backend.close()
-        return
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = os.path.join(OUTPUT_DIR, timestamp)
-    os.makedirs(output_dir, exist_ok=True)
-
-    output_video_name = "video_pose_fast.mp4" if fast_mode else "video_pose.mp4"
-    output_video_path = os.path.join(output_dir, output_video_name)
-    best_shot_path = os.path.join(output_dir, "best_shot.jpg")
-    input_copy_path = os.path.join(output_dir, "video.mp4")
-
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    out = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
-    if not out.isOpened():
-        log_message(
-            "Error: could not open video writer "
-            f"(path={output_video_path}, codec=mp4v, fps={fps}, "
-            f"size={width}x{height}). Check that this OpenCV build supports "
-            "mp4v and that the output directory is writable."
-        )
-        out.release()
-        cap.release()
-        pose_backend.close()
-        try:
-            if not os.listdir(output_dir):
-                os.rmdir(output_dir)
-        except OSError as exc:
-            # Cleanup is best effort; never hide the writer failure.
-            log_message(f"Warning: could not remove {output_dir}: {exc}")
-        raise VideoOutputError(f"Could not open video writer: {output_video_path}")
-
-    shutil.copy2(video_path, input_copy_path)
-
-    zoom_tracker = None
-    if ZOOM_ENABLED:
-        zoom_tracker = ZoomTracker(
-            frame_width=width,
-            frame_height=height,
-            zoom_scale=ZOOM_SCALE,
-            smoothing=ZOOM_SMOOTHING,
-            padding=ZOOM_PADDING,
-            target_area_ratio=ZOOM_TARGET_AREA_RATIO,
-            max_scale=ZOOM_MAX_SCALE,
-        )
-
-    if fast_mode and not hasattr(pose_backend, "estimate_full_frame"):
-        log_message("Error: selected pose backend does not support fast mode.")
-        cap.release()
-        out.release()
-        pose_backend.close()
-        return
-
-    if DEVICE_STR == "cuda":
-        yolo_device, yolo_half = 0, True
-    elif DEVICE_STR == "mps":
-        yolo_device, yolo_half = "mps", False
-    else:
-        yolo_device, yolo_half = "cpu", False
-
-    yolo_model = None
-    if not fast_mode or target_mode == "longest":
-        yolo_model = load_yolo_model(DEVICE, USE_CUDA)
-
-    start_time = time.time()
-    target_plan = None
-    active_target_mode = target_mode
-    # The pre-scan defines ``longest`` regardless of zoom (Issue #15).
-    if target_mode == "longest":
-        log_message("主対象選択: 最長出演 track を事前解析しています")
-        target_plan = build_longest_track_plan(
-            video_path,
-            width,
-            height,
-            total_frames,
-            yolo_model,
-            yolo_device,
-            yolo_half,
-            DEVICE_STR,
-        )
-        if target_plan is None:
-            active_target_mode = "largest"
-
-    tracker = None
-    if not fast_mode and active_target_mode == "largest":
-        tracker = create_deepsort_tracker(DEVICE_STR)
-    target_selector = StickyLargestTargetSelector()
-
-    latest_pose_analysis = None
     frames_written = 0
     best_score = -1
     best_frame = None
     best_frame_number = 0
+    start_time = time.time()
+    try:
+        DEVICE, USE_CUDA, DEVICE_STR = resolve_device(DEVICE_PREFERENCE)
 
-    log_message("処理を開始します")
-    if high_precision:
-        log_message("高精度モード: フレーム補間を使用（将来実装予定）")
-    if fast_mode and active_target_mode == "longest":
-        log_message(
-            f"高速モード: {pose_backend.display_name} の全画面推論と"
-            "事前選択した主対象bboxを使用"
+        if DEVICE_STR == "cuda":
+            torch.backends.cudnn.benchmark = True
+
+        log_message(f"Using device: {DEVICE_STR.upper()}")
+        if USE_CUDA:
+            log_message(f"GPU acceleration: enabled ({DEVICE})")
+
+        pose_backend = get_backend(
+            running_mode="video",
+            device=DEVICE,
+            use_gpu=USE_CUDA,
+            device_str=DEVICE_STR,
+            backend=pose_backend_name,
         )
-    elif fast_mode:
-        log_message(
-            "高速モード: YOLOv8検出と Deep SORT を省略し "
-            f"{pose_backend.display_name} 単体で実行"
-        )
-    log_message("処理中...")
 
-    pbar = tqdm(total=total_frames, desc="Processing", unit="frame")
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
+        log_message("=" * 40)
+        log_message("Component configuration:")
 
-        current_frame += 1
-        pbar.update(1)
-
-        if fast_mode:
-            planned = target_plan is not None and active_target_mode == "longest"
-            target_bbox = (
-                target_plan.bbox_for_frame(current_frame) if planned else None
-            )
-            output_frame, latest_pose_analysis = process_fast_frame(
-                frame,
-                pose_backend,
-                zoom_tracker,
-                width,
-                height,
-                target_bbox,
-                require_target=planned,
-            )
+        if DEVICE_STR == "cuda":
+            log_message("  - YOLO: CUDA GPU (half=True)")
+        elif DEVICE_STR == "mps":
+            log_message("  - YOLO: MPS GPU (half=False)")
         else:
-            rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
+            log_message("  - YOLO: CPU")
 
-            tracks = []
-            if tracker is not None:
-                detections = [([x, y, w, h], 1.0, 'person') for (x, y, w, h) in rects]
-                tracks = tracker.update_tracks(detections, frame=frame)
+        if fast_mode and target_mode == "longest":
+            log_message("  - Deep SORT: first-pass target selection")
+            log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
+        elif fast_mode:
+            log_message("  - Deep SORT: disabled (fast mode)")
+            log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
+        elif DEVICE_STR == "cuda":
+            log_message("  - Deep SORT: CUDA GPU")
+        else:
+            log_message("  - Deep SORT: CPU" + (" (MPS not supported)" if DEVICE_STR == "mps" else ""))
 
-            # Step 1: Pose estimation through the selected backend.
-            pose_results = []
-            timestamp_ms = int(current_frame * 1000 / fps)
-            for bbox in rects:
-                entry, analysis = pose_backend.estimate(frame, bbox, timestamp_ms=timestamp_ms)
-                if entry is not None and analysis is not None:
-                    pose_results.append((entry, analysis))
+        log_message(f"  - Pose: {pose_backend.display_name}")
+        log_message(f"  - Target selection: {target_mode}")
+        log_message("=" * 40)
 
-            # Step 2: Select the target independently of zoom (Issue #15).
-            if active_target_mode == "longest" and target_plan is not None:
-                target_bbox = target_plan.bbox_for_frame(current_frame)
-            else:
-                target_bbox = target_selector.select(tracks)
+        if fast_mode and not hasattr(pose_backend, "estimate_full_frame"):
+            log_message(
+                f"Error: {pose_backend.display_name} does not support fast mode; "
+                "run without --fast or choose another --pose-backend."
+            )
+            raise UnsupportedModeError("Selected pose backend does not support fast mode")
 
-            output_frame, latest_pose_analysis = process_normal_frame(
-                frame,
-                pose_results,
-                zoom_tracker,
-                width,
-                height,
-                target_bbox,
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_dir = os.path.join(OUTPUT_DIR, timestamp)
+        os.makedirs(output_dir, exist_ok=True)
+
+        output_video_name = "video_pose_fast.mp4" if fast_mode else "video_pose.mp4"
+        output_video_path = os.path.join(output_dir, output_video_name)
+        best_shot_path = os.path.join(output_dir, "best_shot.jpg")
+        input_copy_path = os.path.join(output_dir, "video.mp4")
+
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        out = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
+        if not out.isOpened():
+            log_message(
+                "Error: could not open video writer "
+                f"(path={output_video_path}, codec=mp4v, fps={fps}, "
+                f"size={width}x{height}). Check that this OpenCV build supports "
+                "mp4v and that the output directory is writable."
+            )
+            try:
+                if not os.listdir(output_dir):
+                    os.rmdir(output_dir)
+            except OSError as exc:
+                # Cleanup is best effort; never hide the writer failure.
+                log_message(f"Warning: could not remove {output_dir}: {exc}")
+            raise VideoOutputError(f"Could not open video writer: {output_video_path}")
+
+        try:
+            shutil.copy2(video_path, input_copy_path)
+        except OSError as exc:
+            log_message(f"Error: could not copy the input to {input_copy_path}: {exc}")
+            raise OutputError(f"Could not copy the input video: {input_copy_path}") from exc
+
+        zoom_tracker = None
+        if ZOOM_ENABLED:
+            zoom_tracker = ZoomTracker(
+                frame_width=width,
+                frame_height=height,
+                zoom_scale=ZOOM_SCALE,
+                smoothing=ZOOM_SMOOTHING,
+                padding=ZOOM_PADDING,
+                target_area_ratio=ZOOM_TARGET_AREA_RATIO,
+                max_scale=ZOOM_MAX_SCALE,
             )
 
-        if latest_pose_analysis and latest_pose_analysis['score'] > best_score:
-            best_score = latest_pose_analysis['score']
-            best_frame = output_frame.copy()
-            best_frame_number = current_frame
+        if DEVICE_STR == "cuda":
+            yolo_device, yolo_half = 0, True
+        elif DEVICE_STR == "mps":
+            yolo_device, yolo_half = "mps", False
+        else:
+            yolo_device, yolo_half = "cpu", False
 
-        out.write(output_frame)
-        frames_written += 1
+        yolo_model = None
+        if not fast_mode or target_mode == "longest":
+            yolo_model = load_yolo_model(DEVICE, USE_CUDA)
 
+        start_time = time.time()
+        target_plan = None
+        active_target_mode = target_mode
+        # The pre-scan defines ``longest`` regardless of zoom (Issue #15).
+        if target_mode == "longest":
+            log_message("主対象選択: 最長出演 track を事前解析しています")
+            target_plan = build_longest_track_plan(
+                video_path,
+                width,
+                height,
+                total_frames,
+                yolo_model,
+                yolo_device,
+                yolo_half,
+                DEVICE_STR,
+            )
+            if target_plan is None:
+                active_target_mode = "largest"
+
+        tracker = None
+        if not fast_mode and active_target_mode == "largest":
+            tracker = create_deepsort_tracker(DEVICE_STR)
+        target_selector = StickyLargestTargetSelector()
+
+        latest_pose_analysis = None
+
+        log_message("処理を開始します")
+        if high_precision:
+            log_message("高精度モード: フレーム補間を使用（将来実装予定）")
+        if fast_mode and active_target_mode == "longest":
+            log_message(
+                f"高速モード: {pose_backend.display_name} の全画面推論と"
+                "事前選択した主対象bboxを使用"
+            )
+        elif fast_mode:
+            log_message(
+                "高速モード: YOLOv8検出と Deep SORT を省略し "
+                f"{pose_backend.display_name} 単体で実行"
+            )
+        log_message("処理中...")
+
+        pbar = tqdm(total=total_frames, desc="Processing", unit="frame")
+        try:
+            while True:
+                ret, frame = cap.read()
+                if not ret:
+                    break
+
+                current_frame += 1
+                pbar.update(1)
+
+                if fast_mode:
+                    planned = target_plan is not None and active_target_mode == "longest"
+                    target_bbox = (
+                        target_plan.bbox_for_frame(current_frame) if planned else None
+                    )
+                    output_frame, latest_pose_analysis = process_fast_frame(
+                        frame,
+                        pose_backend,
+                        zoom_tracker,
+                        width,
+                        height,
+                        target_bbox,
+                        require_target=planned,
+                    )
+                else:
+                    rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
+
+                    tracks = []
+                    if tracker is not None:
+                        detections = [([x, y, w, h], 1.0, 'person') for (x, y, w, h) in rects]
+                        tracks = tracker.update_tracks(detections, frame=frame)
+
+                    # Step 1: Pose estimation through the selected backend.
+                    pose_results = []
+                    timestamp_ms = int(current_frame * 1000 / fps)
+                    for bbox in rects:
+                        entry, analysis = pose_backend.estimate(
+                            frame, bbox, timestamp_ms=timestamp_ms
+                        )
+                        if entry is not None and analysis is not None:
+                            pose_results.append((entry, analysis))
+
+                    # Step 2: Select the target independently of zoom (Issue #15).
+                    if active_target_mode == "longest" and target_plan is not None:
+                        target_bbox = target_plan.bbox_for_frame(current_frame)
+                    else:
+                        target_bbox = target_selector.select(tracks)
+
+                    output_frame, latest_pose_analysis = process_normal_frame(
+                        frame,
+                        pose_results,
+                        zoom_tracker,
+                        width,
+                        height,
+                        target_bbox,
+                    )
+
+                if latest_pose_analysis and latest_pose_analysis['score'] > best_score:
+                    best_score = latest_pose_analysis['score']
+                    best_frame = output_frame.copy()
+                    best_frame_number = current_frame
+
+                out.write(output_frame)
+                frames_written += 1
+
+                if SHOW_GUI:
+                    cv2.imshow("Ski Video - Pose & Tracking", output_frame)
+                    if cv2.waitKey(25) & 0xFF == ord('q'):
+                        interrupted = True
+                        break
+        except KeyboardInterrupt:
+            interrupted = True
+        finally:
+            pbar.close()
+    except Exception as exc:
+        if not isinstance(exc, SkiSenseError) and output_dir is not None:
+            log_message(
+                f"Error: processing failed at frame {current_frame} "
+                f"({type(exc).__name__}: {exc}); partial outputs kept in {output_dir}"
+            )
+        raise
+    finally:
+        # Release everything exactly once on every path (Issue #24).
+        cap.release()
+        if out is not None:
+            out.release()
+        if pose_backend is not None:
+            pose_backend.close()
         if SHOW_GUI:
-            cv2.imshow("Ski Video - Pose & Tracking", output_frame)
-            if cv2.waitKey(25) & 0xFF == ord('q'):
-                log_message("処理が中断されました")
-                break
-
-    pbar.close()
+            cv2.destroyAllWindows()
 
     if best_frame is not None and best_score > 0:
-        cv2.imwrite(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        if not cv2.imwrite(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+            log_message(f"Error: could not write the best shot: {best_shot_path}")
+            raise OutputError(f"Could not write the best shot: {best_shot_path}")
         log_message(f"ベストショット: フレーム {best_frame_number} (スコア: {best_score}/100)")
     else:
         log_message("スコアが記録されませんでした")
+
+    if interrupted:
+        log_message(
+            f"処理が中断されました ({frames_written} フレームまで出力): {output_dir}"
+        )
+        raise ProcessingInterrupted(
+            f"Interrupted after {frames_written} frames; partial outputs in {output_dir}"
+        )
 
     end_time = time.time()
     elapsed_seconds = int(end_time - start_time)
     minutes = elapsed_seconds // 60
     seconds = elapsed_seconds % 60
     elapsed_str = f"{minutes}分{seconds}秒" if minutes > 0 else f"{seconds}秒"
-
-    cap.release()
-    out.release()
-    pose_backend.close()
-    if SHOW_GUI:
-        cv2.destroyAllWindows()
 
     output_size = (
         os.path.getsize(output_video_path)
