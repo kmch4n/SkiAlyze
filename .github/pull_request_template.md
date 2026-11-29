@@ -23,6 +23,7 @@ Describe the implementation, documentation, tests and why the diff is minimal an
 
 - [ ] Python syntax: `python -m compileall -q run.py compare.py src tests`
 - [ ] Relative Markdown links: `python -m unittest discover -s tests -p 'test_docs_links.py' -v`
+- [ ] Test lifecycle: `python -m unittest discover -s tests -p 'test_traceability.py' -v`; tests for changed contracts updated, and tests for removed behavior deleted with their matrix rows marked `**Retired**` (`docs/spec/change-protocol.md` §6)
 - [ ] Broader unit tests: `python -m unittest discover -s tests -v` (if dependencies available)
 - [ ] Relevant CPU/mock regression and real image/video/model tests (state exact coverage, if applicable)
 

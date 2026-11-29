@@ -64,3 +64,16 @@ English is mandatory for all files in `docs/spec/`. Existing historical Japanese
 ## 5. Status transitions and disagreements
 
 A requirement progresses `Proposed → Accepted → Implemented → Verified`, with evidence specific to its scope. It may remain implemented but unverified, or known-deviating with an open Issue. If a source implementation and approved to-be specification differ, do **not** rewrite the specification to rationalize the bug. Document the observed departure, link the Issue and address it with explicit regression tests. Repository-wide source inspection, static checks and thin mocks are valuable but never substitute for model/hardware testing and domain-level validation.
+
+## 6. Test lifecycle
+
+**Policy status: ACCEPTED.** Tests are tracked source. Each test exists to protect a contract, and it is changed or removed together with that contract so that obsolete tests do not accumulate.
+
+1. **Declare contracts.** Every `tests/test_*.py` module docstring contains one line `Contracts: <ID>[, <ID>...]`. Each ID must be a row of the main table in [verification-matrix.md](verification-matrix.md). A test that protects no contract either gets a new matrix row in the same PR or is not added.
+2. **Change together.** A PR that changes a contract updates or replaces the tests that declare its ID. A test is never edited to pass by relaxing it without first changing the specification.
+3. **Remove together.** A PR that removes a behavior, a code path or a contract deletes the tests that exist only for it. It marks the matrix row `**Retired**` in the status column and keeps the row, so that the ID is never reused. A test must not declare a retired ID.
+4. **Keep references consistent.** Every `tests/test_*.py` path named in the matrix must exist. A removed or renamed test file is updated in the matrix in the same PR.
+5. **No permanent skips.** `unittest.skip`, `skipIf`, `skipUnless` and `TestCase.skipTest` carry a reason that links a tracking Issue (`#<n>` or an issue URL). A skip whose Issue is resolved is removed with the fix. `expectedFailure` is not used, because it cannot carry a reason and it hides regressions.
+6. **No residue.** Tests write files only into temporary directories (`tempfile`) or into git-ignored locations they clean up. They never write into tracked paths, `input/`, `output/` or `models/`.
+
+Rules 1, 3 (retired IDs), 4 and 5 are enforced by `tests/test_traceability.py`, which needs only the standard library and runs in the static CI job. Rules 2 and 6 rely on review. A test that fails because its target was deleted is a signal for rule 3, not something to skip.
