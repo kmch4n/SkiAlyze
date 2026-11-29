@@ -25,3 +25,5 @@ jobs:
         run: python -m compileall -q run.py compare.py src tests
       - name: Check relative Markdown links
         run: python -m unittest discover -s tests -p 'test_docs_links.py' -v
+      - name: Check test-to-contract traceability
+        run: python -m unittest discover -s tests -p 'test_traceability.py' -v

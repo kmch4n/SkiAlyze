@@ -100,6 +100,7 @@ python -m unittest discover -s tests -v
 # CI static checks (.github/workflows/static-checks.yml, stdlib only)
 python -m compileall -q run.py compare.py src tests
 python -m unittest discover -s tests -p 'test_docs_links.py' -v
+python -m unittest discover -s tests -p 'test_traceability.py' -v
 
 # Install dependencies (PyTorch must be installed first, separately)
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121  # CUDA
@@ -281,9 +282,7 @@ The current as-is behavior and pending validation are described in
 `docs/spec/verification-matrix.md`.
 
 - `--high` only logs intent; interpolation is not implemented ([#4](https://github.com/kmch4n/SkiSense/issues/4)).
-- Raw shoulder tilt may wrap to ~180° and be misgraded ([#12](https://github.com/kmch4n/SkiSense/issues/12)).
 - `--fast --pose-backend sam3d` has no internal person detector and uses an upstream whole-image fallback ([#16](https://github.com/kmch4n/SkiSense/issues/16)).
-- Video output does not verify `VideoWriter.isOpened()` ([#17](https://github.com/kmch4n/SkiSense/issues/17)).
 - Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with PR #20. Verify coverage, not issue state.
 
 No source inspection, static CI job or mocked unit test proves skiing-form accuracy, SAM3D Windows/CUDA installation compatibility or real-video performance.
@@ -298,3 +297,9 @@ No source inspection, static CI job or mocked unit test proves skiing-form accur
   regressions, output file generation, and overlay placement.
 - If full video inference is too heavy to run, say so explicitly and
   limit claims to what you actually checked.
+- Follow the test lifecycle in `docs/spec/change-protocol.md` §6. Every
+  test module docstring has a `Contracts: <ID>, ...` line naming rows of
+  `docs/spec/verification-matrix.md`. Update tests together with the
+  contracts they protect. Delete tests for removed behavior and mark the
+  row `**Retired**` instead of deleting it. Skips must link an Issue.
+  Tests write only to temporary directories.
