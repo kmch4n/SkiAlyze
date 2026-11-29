@@ -3,11 +3,12 @@
 **Status:** Source-inspection baseline at `main@f95d68c` (2026-11-20).
 **Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured static workflow (not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect.
 
-This document maps important behavioral claims to ownership, existing evidence and remaining acceptance work; it **does not assert that all tests passed**. The named test suite is `unittest`, but the existing CI job runs Python compilation and only `test_docs_links.py`.
+This document maps important behavioral claims to ownership, existing evidence and remaining acceptance work; it **does not assert that all tests passed**. The named test suite is `unittest`. CI runs a stdlib-only static job (compilation and `test_docs_links.py`) and a CPU unit-test job that installs the runtime dependencies and runs the whole suite without model weights or a GPU ([#28](https://github.com/kmch4n/SkiSense/issues/28)).
 
 | ID | Observed contract or intended correction | Main implementation | Existing evidence / status | Follow-up |
 | --- | --- | --- | --- | --- |
 | SYS-01 | Local video/image/compare pipelines, no server | `run.py`, `compare.py`, `src/skisense/` | Code | Validate supported host setup |
+| SYS-02 | Importing `src.skisense` is lightweight and resolves public names lazily; `src.skisense.main` is the submodule | `src/skisense/__init__.py` | Unit: `tests/test_package_imports.py` | — |
 | CLI-01 | Explicit backend > env > `yolo26` | `config.py`, `backends/__init__.py`, `run.py` | Code; `tests/test_backend_selection.py` exists | Runtime package/device selection |
 | CLI-02 | `--high` currently logs only, no interpolation | `run.py`, `main.py` | Code; known deviation | [#4](https://github.com/kmch4n/SkiSense/issues/4) |
 | CFG-01 | Config rooted at source path; env type validation/default fallback | `config.py` | Code | Test parsing, invalid values and external CWD |
@@ -17,7 +18,7 @@ This document maps important behavioral claims to ownership, existing evidence a
 | VID-03 | Fast YOLO pose does full-frame inference; longest/zoom pre-scan remains | `main.py`, `yolo11_backend.py` | Code | [#9](https://github.com/kmch4n/SkiSense/issues/9) |
 | VID-04 | Fast SAM3D has no configured detector; full-frame fallback not reliable for multiple people | `sam3d_backend.py`, `main.py` | Code; upstream-dependent behavior unverified locally | [#16](https://github.com/kmch4n/SkiSense/issues/16) |
 | VID-05 | Normal zoom-off picks first score and skips target skeleton/bbox; active `largest` still updates Deep SORT but does not use its tracks | `main.py` | Code; known deviation | [#15](https://github.com/kmch4n/SkiSense/issues/15) |
-| IMG-01 | Largest-person still image, bbox if pose missing, identity coordinates | `image_processor.py` | Code | Multi-person, no-person, corrupt-file tests |
+| IMG-01 | Largest-person still image, bbox if pose missing, identity coordinates | `image_processor.py` | Unit: `tests/test_image_processing.py` (mocked detector and backend: multi-person, no-person, pose failure, corrupt file) | Real-image regression |
 | BACK-01 | YOLO11/26 COCO-17 normalization and ROI person association | `yolo11_backend.py`, `pose_topology.py` | Code; `tests/test_pose_comparison.py` includes ROI association | Real footage, edge cases |
 | BACK-02 | SAM3D 63 MHR landmarks, 3D estimates, synthetic visibility | `sam3d_backend.py`, `pose_topology.py` | Code; no current CUDA execution evidence | Gated model integration, occlusions |
 | SCORE-01 | Angle evaluators and 100/50/0 mean over available metrics | `pose_analyzer.py` | Code; no dedicated scoring-boundary tests | [#19](https://github.com/kmch4n/SkiSense/issues/19) |
@@ -31,7 +32,7 @@ This document maps important behavioral claims to ownership, existing evidence a
 | OUT-01 | Video writer should fail visibly when encoding unavailable | `main.py` | **Gap:** no `isOpened()` or export verification | [#17](https://github.com/kmch4n/SkiSense/issues/17) |
 | OUT-02 | Still-image writer, input copy, resources and exit codes | `image_processor.py`, `main.py` | Code; partial cleanup/write checks | Add exception/write-failure tests |
 | DOC-01 | Relative Markdown links are checked automatically | `tests/test_docs_links.py`, `.github/workflows/static-checks.yml` | CI configured; no runtime imports | Anchor links and drift checks not yet covered |
-| TEST-01 | Core video/zoom/scoring behavior regression coverage | `tests/`, `.github/workflows/static-checks.yml` | **Gap:** CI does not run existing model-dependent unit tests | Originally [#18](https://github.com/kmch4n/SkiSense/issues/18); **Issue currently closed despite remaining scope** |
+| TEST-01 | Core video/zoom/scoring behavior regression coverage; the full `unittest` suite runs in CI on CPU with mocked models, and `tests/fakes.py` provides the shared capture/backend/pipeline harness | `tests/`, `tests/fakes.py`, `.github/workflows/unit-tests.yml` | CI: `unit-tests` job (Ubuntu, Python 3.11, CPU torch, no weights). Coverage of scoring bounds, zoom geometry and failure paths remains partial | [#28](https://github.com/kmch4n/SkiSense/issues/28); per-defect tests in [#23](https://github.com/kmch4n/SkiSense/issues/23), [#24](https://github.com/kmch4n/SkiSense/issues/24), [#25](https://github.com/kmch4n/SkiSense/issues/25) |
 | PROC-01 | Specification updated **before** runtime behavior changes | `AGENTS.md`, `docs/spec/change-protocol.md`, PR template | Policy established here; manual review required | Add enforceable PR drift checks if valuable |
 
 ## Web-first target traceability (not implemented)
