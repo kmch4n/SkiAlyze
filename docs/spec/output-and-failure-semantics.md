@@ -13,6 +13,8 @@
 | Still image | Same pattern | `image_pose.jpg`, source copied as `image.jpg` |
 | Model comparison | `output/comparison_YYYYMMDD_HHMMSS/` | `index.html`, `results.json`, `frame_NNNNNN_comparison.jpg`, `frame_NNNNNN_<model>.jpg` for completed model calls |
 
+**Accepted (to-be; not implemented):** An explicit portrait CLI render will use `video_pose_portrait.mp4` or `video_pose_fast_portrait.mp4` at 720×1280, while retaining the conditional `best_shot.jpg` and legacy source-copy policy. The compatibility and writer-failure rules are in [mobile-video-and-centering.md §4](mobile-video-and-centering.md#4-output-errors-and-limits); the table above remains observed behavior.
+
 The timestamp is wall-clock time at **one-second resolution** and does not guarantee uniqueness; repeated or concurrent executions during the same second can reuse the same directory and overwrite files. Inputs can be relative to `input/` or absolute paths; a non-MP4 source video is still copied with the name `video.mp4`, and a non-JPEG source image is still copied as `image.jpg` **without transcoding**. These names can misrepresent actual original file formats.
 
 Video output uses OpenCV `mp4v` with source FPS and dimensions. Best-shot JPEGs and annotated still-image JPEGs request quality 95. No audio stream is copied into the generated MP4 by the frame-based writer. The source-video copy is independent of annotated output.

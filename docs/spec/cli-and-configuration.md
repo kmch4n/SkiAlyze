@@ -88,6 +88,8 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 
 `YOLO_MODEL = "yolov8x.pt"` is a fixed Python constant for person detection, **not** an environment variable. `MODEL_DIR`, `INPUT_DIR`, and `OUTPUT_DIR` derive from the repository root; they are not configurable by `.env`.
 
+**Accepted (to-be; not implemented):** The video-only `--video-format {source,portrait}` and `--center-person` options, including defaults, `--image` rejection and the absence of new `.env` keys, are defined in [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility). Do not present them as currently available in CLI help until implementation.
+
 ## 5. Device resolution
 
 `resolve_device(preference)` chooses MPS > CUDA > CPU for `auto` (tries a small MPS tensor allocation). Forced MPS/CUDA preferences that are unavailable log a warning and **fall back to CPU**, not a hard failure. Forced CPU stays on CPU. YOLO uses half precision on CUDA only; Deep SORT's embedder GPU flag is CUDA-only. `Sam3dBackend` rejects initialization unless the resolved device is exactly `cuda`, so an unavailable forced CUDA device will ultimately error there.
