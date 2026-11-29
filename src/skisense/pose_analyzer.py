@@ -2,7 +2,13 @@ import math
 
 import numpy as np
 
+from typing import Optional
+
 from .pose_topology import MHR_BODY, PoseTopology
+
+# Scoring semantics revision (docs/spec/pose-scoring.md §7). Revision 3
+# makes degenerate and non-finite geometry N/A (Issue #25).
+SCORE_VERSION = 3
 
 # Landmarks commonly occluded in ski poses; re-exported for callers that
 # import this constant directly.
@@ -17,36 +23,37 @@ COLORS = {
 }
 
 
-def calculate_angle(a, b, c):
-    """
-    Calculate angle at point b formed by points a-b-c
+def _finite_point(point) -> Optional[np.ndarray]:
+    """Return ``point`` as a float array, or None if missing or non-finite."""
+    if point is None:
+        return None
+    array = np.asarray(point, dtype=float)
+    if not np.all(np.isfinite(array)):
+        return None
+    return array
 
-    Parameters:
-        a: Point A (x, y)
-        b: Point B (x, y) - vertex
-        c: Point C (x, y)
 
-    Returns:
-        Angle in degrees
+def calculate_angle(a, b, c) -> Optional[float]:
+    """Return the angle at vertex ``b`` of ``a-b-c`` in degrees, or None.
+
+    Works for 2D and 3D points. Returns None (an ``N/A`` metric) when a
+    point is missing or non-finite, or a vector has zero length
+    (docs/spec/pose-scoring.md §2.1, Issue #25).
     """
-    a = np.array(a)
-    b = np.array(b)
-    c = np.array(c)
+    points = [_finite_point(p) for p in (a, b, c)]
+    if any(p is None for p in points):
+        return None
+    a, b, c = points
 
     ba = a - b
     bc = c - b
-
-    # Handle zero-length vectors
     norm_ba = np.linalg.norm(ba)
     norm_bc = np.linalg.norm(bc)
     if norm_ba == 0 or norm_bc == 0:
-        return 0.0
+        return None
 
-    cosine_angle = np.dot(ba, bc) / (norm_ba * norm_bc)
-    cosine_angle = np.clip(cosine_angle, -1.0, 1.0)
-
-    angle = np.arccos(cosine_angle)
-    return np.degrees(angle)
+    cosine_angle = np.clip(np.dot(ba, bc) / (norm_ba * norm_bc), -1.0, 1.0)
+    return float(np.degrees(np.arccos(cosine_angle)))
 
 
 def calculate_horizontal_angle(p1, p2):
@@ -62,10 +69,17 @@ def calculate_horizontal_angle(p1, p2):
 
     Returns:
         Angle in degrees within [-90, 90]; positive when p2 is higher on
-        screen (smaller image y) than p1.
+        screen (smaller image y) than p1. None when a point is missing or
+        non-finite, or the points coincide.
     """
+    p1, p2 = _finite_point(p1), _finite_point(p2)
+    if p1 is None or p2 is None:
+        return None
     dx = p2[0] - p1[0]
     dy = p1[1] - p2[1]
+    if dx == 0 and dy == 0:
+        # Coincident points have no direction (revision 3, Issue #25).
+        return None
     return math.degrees(math.atan2(dy, abs(dx)))
 
 
@@ -75,10 +89,13 @@ def get_landmark_point(landmarks, index, width, height):
     Landmarks expose ``x`` and ``y`` normalised to the padded bbox, so
     callers multiply by the bbox dimensions to recover pixel coordinates
     suitable for drawing or 2D image-plane measurements such as shoulder
-    tilt.
+    tilt. Returns None for a non-finite coordinate.
     """
     landmark = landmarks[index]
-    return (int(landmark.x * width), int(landmark.y * height))
+    x, y = landmark.x * width, landmark.y * height
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return None
+    return (int(x), int(y))
 
 
 def get_landmark_point_3d(landmarks, index):
@@ -93,6 +110,13 @@ def get_landmark_point_3d(landmarks, index):
     if not hasattr(landmark, "x3d"):
         return None
     return (landmark.x3d, landmark.y3d, landmark.z3d)
+
+
+def _midpoint(p1, p2):
+    """Return the midpoint of two 2D points, or None if either is missing."""
+    if p1 is None or p2 is None:
+        return None
+    return ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
 
 
 def is_landmark_visible(landmarks, index: int, threshold: float) -> bool:
@@ -197,148 +221,136 @@ def analyze_ski_pose(
         'score': 0,
     }
 
-    try:
-        # 2D image-plane points: used for shoulder tilt, zoom targets, and
-        # backends that do not provide 3D coordinates.
-        left_shoulder = get_landmark_point(landmarks, idx["left_shoulder"], width, height)
-        right_shoulder = get_landmark_point(landmarks, idx["right_shoulder"], width, height)
-        left_hip = get_landmark_point(landmarks, idx["left_hip"], width, height)
-        right_hip = get_landmark_point(landmarks, idx["right_hip"], width, height)
+    # 2D image-plane points: used for shoulder tilt, zoom targets, and
+    # backends that do not provide 3D coordinates.
+    left_shoulder = get_landmark_point(landmarks, idx["left_shoulder"], width, height)
+    right_shoulder = get_landmark_point(landmarks, idx["right_shoulder"], width, height)
+    left_hip = get_landmark_point(landmarks, idx["left_hip"], width, height)
+    right_hip = get_landmark_point(landmarks, idx["right_hip"], width, height)
 
-        def _angle_point(index: int):
-            """Pick 3D coords for true joint angles when the topology is 3D."""
-            if topology.is_3d:
-                point = get_landmark_point_3d(landmarks, index)
-                if point is not None:
-                    return point
-            return get_landmark_point(landmarks, index, width, height)
+    def _angle_point(index: int):
+        """Pick 3D coords for true joint angles when the topology is 3D."""
+        if topology.is_3d:
+            point = get_landmark_point_3d(landmarks, index)
+            if point is not None:
+                return point
+        return get_landmark_point(landmarks, index, width, height)
 
-        ls_a = _angle_point(idx["left_shoulder"])
-        rs_a = _angle_point(idx["right_shoulder"])
-        lh_a = _angle_point(idx["left_hip"])
-        rh_a = _angle_point(idx["right_hip"])
-        lk_a = _angle_point(idx["left_knee"])
-        rk_a = _angle_point(idx["right_knee"])
-        la_a = _angle_point(idx["left_ankle"])
-        ra_a = _angle_point(idx["right_ankle"])
+    ls_a = _angle_point(idx["left_shoulder"])
+    rs_a = _angle_point(idx["right_shoulder"])
+    lh_a = _angle_point(idx["left_hip"])
+    rh_a = _angle_point(idx["right_hip"])
+    lk_a = _angle_point(idx["left_knee"])
+    rk_a = _angle_point(idx["right_knee"])
+    la_a = _angle_point(idx["left_ankle"])
+    ra_a = _angle_point(idx["right_ankle"])
 
-        if topology.has_foot:
-            lf_a = _angle_point(idx["left_foot"])
-            rf_a = _angle_point(idx["right_foot"])
-        else:
-            lf_a = None
-            rf_a = None
+    if topology.has_foot:
+        lf_a = _angle_point(idx["left_foot"])
+        rf_a = _angle_point(idx["right_foot"])
+    else:
+        lf_a = None
+        rf_a = None
 
-        def _visible(*indices: int) -> bool:
-            for i in indices:
-                threshold = (
-                    visibility_threshold_legs if i in leg_indices
-                    else visibility_threshold
-                )
-                if not is_landmark_visible(landmarks, i, threshold):
-                    return False
-            return True
-
-        left_knee_angle = (
-            calculate_angle(lh_a, lk_a, la_a)
-            if _visible(idx["left_hip"], idx["left_knee"], idx["left_ankle"]) else None
-        )
-        right_knee_angle = (
-            calculate_angle(rh_a, rk_a, ra_a)
-            if _visible(idx["right_hip"], idx["right_knee"], idx["right_ankle"]) else None
-        )
-        left_hip_angle = (
-            calculate_angle(ls_a, lh_a, lk_a)
-            if _visible(idx["left_shoulder"], idx["left_hip"], idx["left_knee"]) else None
-        )
-        right_hip_angle = (
-            calculate_angle(rs_a, rh_a, rk_a)
-            if _visible(idx["right_shoulder"], idx["right_hip"], idx["right_knee"]) else None
-        )
-        # Shoulder tilt is intentionally evaluated in the 2D image plane:
-        # it expresses the camera-perceived horizon tilt that the viewer
-        # sees in the output frame.
-        shoulder_tilt = (
-            calculate_horizontal_angle(left_shoulder, right_shoulder)
-            if _visible(idx["left_shoulder"], idx["right_shoulder"]) else None
-        )
-
-        if topology.has_foot:
-            left_ankle_angle = (
-                calculate_angle(lk_a, la_a, lf_a)
-                if _visible(idx["left_knee"], idx["left_ankle"], idx["left_foot"]) else None
+    def _visible(*indices: int) -> bool:
+        for i in indices:
+            threshold = (
+                visibility_threshold_legs if i in leg_indices
+                else visibility_threshold
             )
-            right_ankle_angle = (
-                calculate_angle(rk_a, ra_a, rf_a)
-                if _visible(idx["right_knee"], idx["right_ankle"], idx["right_foot"]) else None
-            )
-        else:
-            # Topology has no foot landmark; ankle-angle scoring is unavailable.
-            left_ankle_angle = None
-            right_ankle_angle = None
+            if not is_landmark_visible(landmarks, i, threshold):
+                return False
+        return True
 
-        results['angles'] = {
-            'left_knee': left_knee_angle if left_knee_angle is not None else 0.0,
-            'right_knee': right_knee_angle if right_knee_angle is not None else 0.0,
-            'left_hip': left_hip_angle if left_hip_angle is not None else 0.0,
-            'right_hip': right_hip_angle if right_hip_angle is not None else 0.0,
-            'shoulder_tilt': shoulder_tilt if shoulder_tilt is not None else 0.0,
-            'left_ankle': left_ankle_angle if left_ankle_angle is not None else 0.0,
-            'right_ankle': right_ankle_angle if right_ankle_angle is not None else 0.0,
-        }
+    left_knee_angle = (
+        calculate_angle(lh_a, lk_a, la_a)
+        if _visible(idx["left_hip"], idx["left_knee"], idx["left_ankle"]) else None
+    )
+    right_knee_angle = (
+        calculate_angle(rh_a, rk_a, ra_a)
+        if _visible(idx["right_hip"], idx["right_knee"], idx["right_ankle"]) else None
+    )
+    left_hip_angle = (
+        calculate_angle(ls_a, lh_a, lk_a)
+        if _visible(idx["left_shoulder"], idx["left_hip"], idx["left_knee"]) else None
+    )
+    right_hip_angle = (
+        calculate_angle(rs_a, rh_a, rk_a)
+        if _visible(idx["right_shoulder"], idx["right_hip"], idx["right_knee"]) else None
+    )
+    # Shoulder tilt is intentionally evaluated in the 2D image plane:
+    # it expresses the camera-perceived horizon tilt that the viewer
+    # sees in the output frame.
+    shoulder_tilt = (
+        calculate_horizontal_angle(left_shoulder, right_shoulder)
+        if _visible(idx["left_shoulder"], idx["right_shoulder"]) else None
+    )
 
-        evaluations = {}
-        score_total = 0
-        score_count = 0
-
-        def _grade(angle_value, evaluator_fn, key):
-            nonlocal score_total, score_count
-            if angle_value is not None:
-                status, label = evaluator_fn(angle_value)
-                evaluations[key] = {'status': status, 'label': label}
-                score_total += 100 if status == 'good' else (50 if status == 'warning' else 0)
-                score_count += 1
-            else:
-                evaluations[key] = {'status': 'info', 'label': 'N/A'}
-
-        _grade(left_knee_angle, evaluate_knee_angle, 'left_knee')
-        _grade(right_knee_angle, evaluate_knee_angle, 'right_knee')
-        _grade(left_hip_angle, evaluate_hip_angle, 'left_hip')
-        _grade(right_hip_angle, evaluate_hip_angle, 'right_hip')
-        _grade(shoulder_tilt, evaluate_shoulder_tilt, 'shoulder_tilt')
-        _grade(left_ankle_angle, evaluate_ankle_angle, 'left_ankle')
-        _grade(right_ankle_angle, evaluate_ankle_angle, 'right_ankle')
-
-        shoulder_center = (
-            (left_shoulder[0] + right_shoulder[0]) / 2,
-            (left_shoulder[1] + right_shoulder[1]) / 2,
+    if topology.has_foot:
+        left_ankle_angle = (
+            calculate_angle(lk_a, la_a, lf_a)
+            if _visible(idx["left_knee"], idx["left_ankle"], idx["left_foot"]) else None
         )
-        hip_center = (
-            (left_hip[0] + right_hip[0]) / 2,
-            (left_hip[1] + right_hip[1]) / 2,
+        right_ankle_angle = (
+            calculate_angle(rk_a, ra_a, rf_a)
+            if _visible(idx["right_knee"], idx["right_ankle"], idx["right_foot"]) else None
         )
-        if _visible(
-            idx["left_shoulder"],
-            idx["right_shoulder"],
-            idx["left_hip"],
-            idx["right_hip"],
-        ):
-            torso_center = (
-                (shoulder_center[0] + hip_center[0]) / 2,
-                (shoulder_center[1] + hip_center[1]) / 2,
-            )
-        elif _visible(idx["left_hip"], idx["right_hip"]):
-            torso_center = hip_center
+    else:
+        # Topology has no foot landmark; ankle-angle scoring is unavailable.
+        left_ankle_angle = None
+        right_ankle_angle = None
+
+    results['angles'] = {
+        'left_knee': left_knee_angle if left_knee_angle is not None else 0.0,
+        'right_knee': right_knee_angle if right_knee_angle is not None else 0.0,
+        'left_hip': left_hip_angle if left_hip_angle is not None else 0.0,
+        'right_hip': right_hip_angle if right_hip_angle is not None else 0.0,
+        'shoulder_tilt': shoulder_tilt if shoulder_tilt is not None else 0.0,
+        'left_ankle': left_ankle_angle if left_ankle_angle is not None else 0.0,
+        'right_ankle': right_ankle_angle if right_ankle_angle is not None else 0.0,
+    }
+
+    evaluations = {}
+    score_total = 0
+    score_count = 0
+
+    def _grade(angle_value, evaluator_fn, key):
+        nonlocal score_total, score_count
+        if angle_value is not None:
+            status, label = evaluator_fn(angle_value)
+            evaluations[key] = {'status': status, 'label': label}
+            score_total += 100 if status == 'good' else (50 if status == 'warning' else 0)
+            score_count += 1
         else:
-            torso_center = shoulder_center
+            evaluations[key] = {'status': 'info', 'label': 'N/A'}
 
-        results['evaluations'] = evaluations
-        results['score'] = int(score_total / score_count) if score_count > 0 else 0
-        results['shoulder_center'] = shoulder_center
-        results['hip_center'] = hip_center
-        results['torso_center'] = torso_center
+    _grade(left_knee_angle, evaluate_knee_angle, 'left_knee')
+    _grade(right_knee_angle, evaluate_knee_angle, 'right_knee')
+    _grade(left_hip_angle, evaluate_hip_angle, 'left_hip')
+    _grade(right_hip_angle, evaluate_hip_angle, 'right_hip')
+    _grade(shoulder_tilt, evaluate_shoulder_tilt, 'shoulder_tilt')
+    _grade(left_ankle_angle, evaluate_ankle_angle, 'left_ankle')
+    _grade(right_ankle_angle, evaluate_ankle_angle, 'right_ankle')
 
-    except Exception:
-        return None
+    shoulder_center = _midpoint(left_shoulder, right_shoulder)
+    hip_center = _midpoint(left_hip, right_hip)
+    if (shoulder_center is not None and hip_center is not None
+            and _visible(idx["left_shoulder"], idx["right_shoulder"],
+                         idx["left_hip"], idx["right_hip"])):
+        torso_center = _midpoint(shoulder_center, hip_center)
+    elif hip_center is not None and _visible(idx["left_hip"], idx["right_hip"]):
+        torso_center = hip_center
+    elif shoulder_center is not None:
+        torso_center = shoulder_center
+    else:
+        torso_center = hip_center
+
+    results['evaluations'] = evaluations
+    results['score'] = int(score_total / score_count) if score_count > 0 else 0
+    results['score_version'] = SCORE_VERSION
+    results['shoulder_center'] = shoulder_center
+    results['hip_center'] = hip_center
+    results['torso_center'] = torso_center
+
 
     return results
