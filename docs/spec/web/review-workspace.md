@@ -1,6 +1,6 @@
 # Review workspace and visual design
 
-**Status: Proposed (to-be).** This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
+**Status: Proposed (to-be).** The [Stage 0 scope](delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) is selected; detailed implementation contracts remain Proposed. This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
 
 ## Design direction (WEB-U01)
 
@@ -26,6 +26,8 @@ Routes may use /library, /jobs, /review/:runId and /settings; direct reload must
 
 At a desktop viewport around 1440x900, use a compact top bar (clip name, model/device, export), a dominant media stage on the left/center and a narrow inspector on the right (roughly 300 px, resizable if feasible). Under the stage, aligned transport controls and timecode, then a full-width or stage-aligned timeline and frame markers. At 1280x720, retain access to all primary controls without horizontal page scrolling; let the inspector scroll independently or collapse. A narrower browser may stack the inspector; mobile touch editing is not a release promise. At 200% zoom provide accessible reflow or an explicitly scrollable stage with no unreachable controls.
 
+The following illustrates the full release layout. In the pose-only alpha, the score and angle timeline are absent and the inspector states why numerical metrics are unavailable.
+
 ```text
 +----------------------------------------------------------------+
 | SkiSense / Library      Clip name · YOLO26     [Export]         |
@@ -44,7 +46,7 @@ At a desktop viewport around 1440x900, use a compact top bar (clip name, model/d
 +----------------------------------------------------------------+
 ```
 
-Keep frame analysis visually subordinate to the footage. Left/right mean the skier's anatomical sides, not screen left/right. For a frontal/rear camera view, do not invert labels by guesswork. Display estimated degrees, geometry (2D image / inferred 3D), valid-metric coverage and missing reason. Show an unobtrusive persistent heuristic label next to the score and a concise explanation on demand; do not use a trophy, proficiency rank, "AI coach" claim or a universally green/red verdict. When no pose or no valid metrics, show an explicit N/A and hide stale skeleton and score. If the target is lost, display the state rather than a different person's score. A still image hides video transport and timeline but uses the same inspector and overlay contract.
+Keep frame analysis visually subordinate to the footage. Left/right mean the skier's anatomical sides, not screen left/right. For a frontal/rear camera view, do not invert labels by guesswork. Display estimated degrees, geometry (2D image / inferred 3D), valid-metric coverage and missing reason only after the versioned scoring contract is accepted and verified; before then show pose geometry with an explicit "angles unavailable" state, never legacy values without provenance. Show an unobtrusive persistent heuristic label next to an enabled score and a concise explanation on demand; do not use a trophy, proficiency rank, "AI coach" claim or a universally green/red verdict. When no pose or no valid metrics, show an explicit N/A and hide stale skeleton and score. If the target is lost, display the state rather than a different person's score. If multiple people were detected in the clip, keep a visible "verify target" warning and identify the selected automatic target; do not imply confirmed identity. A still image hides video transport and timeline but uses the same inspector and overlay contract.
 
 ## Interactions (WEB-U04)
 
@@ -54,7 +56,7 @@ Keep frame analysis visually subordinate to the footage. Left/right mean the ski
 - Timeline supports selecting a joint metric and its unit, discontinuities at missing frames, exact frame jumps and bounded data. Do not interpolate a missing score or use smooth curves implying unmeasured values. Show candidate highest-scoring frames with coverage and model; no fabricated best when none exists.
 - Jobs display current stage, counts or indeterminate progress, requested/resolved device, cancellation-in-progress, explicit terminal outcome and recoverable error. UI reload gets authoritative server state; retry is not resubmission of the same idempotency key.
 - Export preview reflects selected overlay/crop/audio options, indicates background rendering, and only offers download after validated completion. Show available disk space/limits where known; never imply a file has been written before success.
-- All async views define loading, empty, stale/disconnected, error and success states. Use concise actionable copy, not generic AI-generated prose. Japanese and English strings should be separated from components; choose initial locale during implementation, do not hardcode mixed-language controls. Use local date/time display while preserving UTC stored times.
+- All async views define loading, empty, stale/disconnected, error and success states. Use concise actionable copy, not generic AI-generated prose. The initial locale is `ja-JP`; model names, technical codes and diagnostic logs retain their original identifiers. Keep localized UI strings in resources outside components so later English support does not require rewriting views. Use local date/time display while preserving UTC stored times.
 
 ## Accessibility and review quality (WEB-U05)
 

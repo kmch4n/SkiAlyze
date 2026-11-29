@@ -1,6 +1,6 @@
 # Local Web architecture and service contract
 
-**Status: Proposed (to-be).** Web-first direction is accepted; implementation details are reviewable proposals. See [product.md](product.md) and the [observed system](../system-overview.md).
+**Status: Proposed (to-be).** The Web-first direction is accepted and the [Stage 0 scope](delivery-and-verification.md#selected-stage-0-decisions-and-first-usable-milestone) is selected; detailed implementation contracts remain Proposed. See [product.md](product.md) and the [observed system](../system-overview.md).
 
 ## Decisions and boundaries (WEB-A01)
 
@@ -30,12 +30,14 @@ compare.py                   existing comparison CLI
 flowchart LR
     UI[Browser UI] -->|same origin HTTP| API[FastAPI]
     CLI[CLI adapter] --> ENGINE[Analysis engine]
-    API --> STORE[SQLite and managed files]
+    API --> STORE[SQLite and published files]
     API --> QUEUE[Persistent jobs]
     QUEUE --> WORKER[Supervised Python worker]
     WORKER --> ENGINE
     ENGINE --> MODEL[Pose backends]
-    WORKER --> STORE
+    WORKER --> STAGING[Job-scoped staging files]
+    WORKER -->|structured IPC| API
+    STAGING -->|supervisor validates and publishes| STORE
     API -->|read-only results and range media| UI
 ```
 
@@ -45,21 +47,21 @@ The CLI need not run through HTTP. Both adapters invoke common engine contracts.
 
 Define typed, serializable requests and results rather than parse console logs or monkeypatch imported configuration constants. A request carries source identity, requested backend/device, processing mode, target strategy, effective visibility thresholds, model/checkpoint identifiers, inference options, and destination controlled by the caller. Configuration is resolved once per run and immutable. GUI application preferences are separate from run options and render preferences; editing them never mutates an existing analysis. Explicit request values override validated application defaults; the legacy CLI retains its current environment rules. Capture both requested and resolved device/model. No global environment mutation between jobs.
 
-The engine emits structured stage/progress and per-frame records and returns a structured outcome; it accepts cooperative cancellation at bounded safe checkpoints. It must not call `cv2.imshow`, `waitKey`, or write to shared global stdout/stderr as its only status interface in Web mode. Existing process-wide stderr suppression must be isolated to the worker and diagnostic logs must remain useful. Resource release (capture, writer, model, temporary files) must occur for success, errors and cancellation.
+The engine emits structured stage/progress and per-frame records and returns a structured outcome; it accepts cooperative cancellation at bounded safe checkpoints. Stage 2 must expose pose inference separately from legacy scoring: the pose-only Web path returns landmarks, topology, target/ROI boxes and geometric centers without calling `analyze_ski_pose()`. The existing CLI `estimate()` behavior remains behind its adapter until a separately accepted compatibility change. A mock regression test must assert that a pose-only run never invokes the scoring function and never persists a numeric angle or score. The engine must not call `cv2.imshow`, `waitKey`, or write to shared global stdout/stderr as its only status interface in Web mode. Existing process-wide stderr suppression must be isolated to the worker and diagnostic logs must remain useful. Resource release (capture, writer, model, temporary files) must occur for success, errors and cancellation.
 
 ## Capability and mode matrix (WEB-A03)
 
 | Input / mode | YOLO26 / YOLO11 | SAM3D | RTMW3D |
 | --- | --- | --- | --- |
-| Video standard | Eligible on supported resolved devices | CUDA + source + authorized weights | Not a runtime engine |
-| Video fast | Eligible; display actual target-scan behavior | Disabled in Web v1 pending #16 or a separately accepted constrained contract | Not eligible |
-| Still image | Largest detected person; no video target mode | Same, with CUDA prerequisites | Not eligible |
+| Video standard | Eligible on supported resolved devices; only YOLO26 in the first alpha | CUDA + source + authorized weights; later slice | Not a runtime engine |
+| Video fast | Later slice after target-scan regression evidence | Disabled in Web v1 pending #16 or a separately accepted constrained contract | Not eligible |
+| Still image | Later release slice; largest detected person, no video target mode | Later slice with CUDA prerequisites | Not eligible |
 | High precision | Disabled; placeholder #4 | Disabled | Not eligible |
 | Model comparison | Separate comparison CLI remains available | Same prerequisites | Comparison only |
 
 Expose the backend's capability and unavailable reason; unsupported combinations return a validation error before enqueuing. No silent switch of a user-selected backend. In Web mode explicit unavailable device selections fail with guidance; auto selection may select an available supported device and must disclose it. Legacy CLI device fallback remains unchanged.
 
-For video, target selection must not depend on review zoom. Preserve longest-track tie-break semantics from [video-processing.md](../video-processing.md) for the standard path; maintain sticky largest-track selection rather than inventing a per-frame largest-person contract for standard mode. Fast-mode target association requires a separate explicit regression contract for longest and largest (including pre-scan and missing-target behavior). A target cannot be silently replaced by an unrelated person; absence is recorded. Resolve [#15](https://github.com/kmch4n/SkiSense/issues/15) before enabling affected Web modes. [#16](https://github.com/kmch4n/SkiSense/issues/16) and [#4](https://github.com/kmch4n/SkiSense/issues/4) are not closed by hiding options.
+For video, target selection must not depend on review zoom. The first alpha uses standard YOLO26 video with the `longest` pre-scan and its tie-break semantics from [video-processing.md](../video-processing.md); no confirmed track means no automatic fallback to `largest`. Store the selected run-scoped track ID and selection method. A frame without that track has no target pose or score; if the same pre-scan track returns, resume it and record the gap. If its ID expires or cannot be associated again, do not assign a new ID to the same person by spatial guesswork. Later `largest` support must be sticky to its selected track ID under the same loss rule rather than choosing a new largest person each frame. Target changes require the separately specified manual-selection feature; rerunning identical automatic settings does not offer a target choice. More than one detected person anywhere in the clip flags the run as requiring target verification, including when the automatic selection is stable. Fast-mode target association requires a separate regression contract for longest and largest (including pre-scan and missing-target behavior). Resolve [#15](https://github.com/kmch4n/SkiSense/issues/15) before enabling affected Web modes. [#16](https://github.com/kmch4n/SkiSense/issues/16) and [#4](https://github.com/kmch4n/SkiSense/issues/4) are not closed by hiding options.
 
 ## Job protocol (WEB-A04)
 
@@ -67,16 +69,21 @@ Durable states: `queued -> running -> succeeded | failed | cancelled`; queued ca
 
 A transactional claim and single-instance workspace lock prevent duplicate execution across server restarts. Persist state before acknowledging submission, use heartbeat/worker identity, and reconcile a dead worker's running jobs as failed with WORKER_INTERRUPTED after exclusive ownership is established; never auto-requeue partially executed jobs. A live worker cannot be replaced based only on a stale timestamp. Recover queued jobs in submission order. Graceful service shutdown requests cancellation and waits for cleanup; abnormal shutdown is reconciled on restart. Browser disconnection is not cancellation. Cancellation and final success race through one atomic terminal transition: if cancellation was accepted before publication, no success; otherwise cancellation returns the already terminal state. Final success requires validated artifacts and committed metadata (see data contract). Use a job-scoped staging directory and quarantine orphaned files on recovery.
 
+The service supervisor is the sole owner of SQLite writes, job state transitions, progress revisions, and publication of validated artifacts. The worker receives an immutable request over a structured IPC boundary, writes only to its job-scoped staging directory, and reports progress, cancellation acknowledgement, and a structured result over IPC. It never opens the metadata database or moves files into published locations. The supervisor validates the worker result and staged artifacts before the atomic terminal transition. A broken IPC channel is a worker failure, not a successful analysis.
+
 ## HTTP surface (WEB-A05)
 
-Prefix `/api/v1`. JSON unless stated. IDs are opaque server-issued UUIDs, not file paths. Times are UTC RFC 3339 strings; frame timestamps use integer microseconds. Return appropriate 2xx, 4xx or 5xx status and stable application codes; do not expose Python traces or arbitrary OS paths in responses. Validate all request fields, reject unknown fields, and apply bounded pagination (default 50, max 200). Return request_id in errors/logs. Use a typed error envelope:
+Prefix `/api/v1` except for the minimal `GET /health`. Paths in the table omit that prefix. JSON unless stated. IDs are opaque server-issued UUIDs, not file paths. Times are UTC RFC 3339 strings; frame timestamps use integer microseconds. Return appropriate 2xx, 4xx or 5xx status and stable application codes; do not expose Python traces or arbitrary OS paths in responses. Validate all request fields, reject unknown fields, and apply bounded pagination (default 50, max 200). Return request_id in errors/logs. Use a typed error envelope:
 ```json
 {"error":{"code":"MODEL_UNAVAILABLE","message":"Selected model is not available.","retryable":false,"request_id":"opaque-id","details":{}}}
 ```
 
 | Method and path | Contract |
 | --- | --- |
-| GET /health | Process readiness and API/schema versions; no model initialization. |
+| GET /health | Unauthenticated minimal process readiness and API/schema versions only; no paths, model availability or user data, and no model initialization. |
+| POST /session/bootstrap | Exchange one single-use launcher token for a host-only HttpOnly SameSite=Strict session; no pre-existing session or CSRF token required, but validate token, Host and Origin. |
+| GET /session | Return authenticated session state and its CSRF token for the in-memory UI client, including after reload. |
+| POST /session/logout | Invalidate the session; require its CSRF token. |
 | GET /capabilities | Backend/device eligibility, model readiness, media limits, supported modes, defaults and export formats. |
 | POST /assets | Multipart single file + client request ID; stream to bounded staging; 201 only after validation and registration; 413 limit, 415 unsupported, 422 corrupt. |
 | GET /assets | Cursor-paginated library with run summaries. |
@@ -99,10 +106,12 @@ Prefix `/api/v1`. JSON unless stated. IDs are opaque server-issued UUIDs, not fi
 
 Mutating create/retry requests use client-generated idempotency keys scoped to operation and a canonical payload fingerprint; return original result for an exact retry, 409 for different payload with the same key. Import deduplication includes streamed content digest. Specify retention of idempotency records with the owning resource; deleted keys are not reused automatically. On HTTP timeout the UI must reconcile rather than blindly create another job. Initial client polls active jobs with bounded backoff (normally about one second) and resumes after reconnect; SSE is an optional optimization, not a correctness dependency. Frame/timeline reads require succeeded analysis, otherwise 409. OpenAPI schemas must be defined and contract-tested before route implementation; this table is not a substitute for exact field schemas.
 
+For the first alpha, the minimal analysis submission body is `asset_id`, `backend: "yolo26"`, `mode: "standard"`, `target_mode: "longest"`, and `device: "auto" | "cpu" | "cuda"`; unsupported values fail before queuing. The UI does not expose threshold or checkpoint editing in this slice. The service snapshots the effective values and resolved model/device in the run manifest. `POST /assets` and `POST /analyses` require a client-generated UUID in the `Idempotency-Key` header; the same operation/key/payload returns the original asset or job result, while a changed payload returns 409. A successful analysis submission returns HTTP 202 with opaque `run_id`, `job_id`, and the immutable effective request snapshot. A job read includes `job_id`, `run_id`, `state`, `stage`, monotonically increasing `revision`, `processed`, nullable `total`, `cancel_requested`, timestamps and a nullable typed error. A completed analysis read identifies its manifest and playback artifact; frame-window reads return `frame_index`-ordered records from the immutable manifest, and exact-frame reads return the requested frame or an error, never a neighbor. The implementation-stage OpenAPI schema must fix field types, nullability and error responses for these names before the first API route is coded; the alpha cannot substitute ad-hoc JSON for that reviewed schema.
+
 ## Error and security boundaries (WEB-A06)
 
 Codes include INVALID_REQUEST, UNSUPPORTED_MEDIA, CORRUPT_MEDIA, LIMIT_EXCEEDED, MODEL_UNAVAILABLE, DEVICE_UNAVAILABLE, OUT_OF_MEMORY, ENCODER_UNAVAILABLE, STORAGE_FULL, WORKER_INTERRUPTED, CONFLICT and INTERNAL_ERROR. No automatic model fallback or retry loop on OOM. Distinguish no person/no pose (valid analysis outcome) from infrastructure failure. Keep detailed local diagnostics with job ID, not raw access tokens or unrestricted paths in UI.
 
-Bind only to 127.0.0.1 by default (do not expose 0.0.0.0). Single-origin production; no permissive CORS, no remote CDN/assets. Validate Host against the chosen loopback host and port, reject foreign Origin for unsafe requests, use a per-launch unguessable bootstrap token exchanged for a same-origin HttpOnly SameSite=Strict session plus CSRF protection for writes; require authorization on media and reads too. Validate Origin/Host and credentials even on loopback: malicious websites and DNS rebinding are realistic. Deliver the bootstrap token through a launcher-controlled browser URL fragment (not an HTTP query); exchange it once via a same-origin POST, remove the fragment from browser history immediately, and provide a local re-bootstrap flow for a new session. Do not log or retain the token. Never use query credentials for ordinary media URLs; avoid token logging/referrers. No arbitrary paths, shell commands or URL imports from the browser. Stream with size/time/resource limits, identify media by decoding/probing not extension alone, never interpolate filenames into shell commands, reject symlink/path escape and use opaque storage IDs. Prevent uploaded HTML/SVG from being served as executable content. Use CSP and nosniff, no secrets in client bundles. Logs are local; no telemetry. Treat the workstation OS user as trusted; local malware and multi-user isolation are out of scope.
+Bind only to 127.0.0.1 by default (do not expose 0.0.0.0). Single-origin production; no permissive CORS, no remote CDN/assets. Validate Host against the chosen loopback host and port and reject foreign Origin for unsafe requests. The launcher generates an unguessable, single-use bootstrap token that expires after five minutes; the issuer retains it in process memory only until exchange or expiry, never in logs, SQLite, or persistent files. Deliver it through a launcher-controlled browser URL fragment (not an HTTP query); the UI exchanges it once by same-origin POST and removes the fragment from browser history immediately. The bootstrap POST is the sole unauthenticated write exception and validates token, Host and Origin before issuing a host-only HttpOnly SameSite=Strict session. The session and its CSRF token expire on service restart or after 12 hours of inactivity; the UI retrieves the CSRF token through authenticated `GET /session` and holds it in memory, not localStorage. Every other API read, media request and write requires the session; every other unsafe request also requires the CSRF token. Provide a launcher-based re-bootstrap flow. Validate Origin/Host and credentials even on loopback: malicious websites and DNS rebinding are realistic. Never use query credentials for ordinary media URLs; avoid token logging/referrers. No arbitrary paths, shell commands or URL imports from the browser. Stream with size/time/resource limits, identify media by decoding/probing not extension alone, never interpolate filenames into shell commands, reject symlink/path escape and use opaque storage IDs. Prevent uploaded HTML/SVG from being served as executable content. Use CSP and nosniff, no secrets in client bundles. Logs are local; no telemetry. Treat the workstation OS user as trusted; local malware and multi-user isolation are out of scope.
 
 Exact limits (bytes, duration, pixel count, frame count, concurrent imports, storage quota and timeouts) must be chosen from the media/GPU spike, exposed by capabilities and tested at boundaries before release; no unlimited defaults. Untrusted media decoding runs under bounded resources. Public remote binding requires a new threat model and explicit user authorization, not a configuration toggle.
