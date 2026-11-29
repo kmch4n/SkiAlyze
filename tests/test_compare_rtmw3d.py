@@ -1,4 +1,7 @@
-"""Focused checks for the optional RTMW3D comparison adapter."""
+"""Focused checks for the optional RTMW3D comparison adapter.
+
+Contracts: CMP-02
+"""
 
 import unittest
 
