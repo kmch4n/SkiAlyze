@@ -24,13 +24,24 @@ Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet em
 
 ## 3. Longest-track pre-scan
 
-`build_longest_track_plan` reopens the entire video with a **separate** capture and fresh tracker, processes every readable frame, records every confirmed valid track bbox by **one-based frame number**, and gathers:
+`build_longest_track_plan` reopens the entire video with a **separate** capture and fresh tracker, processes every readable frame, records every confirmed valid track bbox (clipped to the frame) by **one-based frame number**, and gathers per track:
 
-- `frames_seen` (primary descending criterion);
-- mean bbox area (secondary descending criterion);
-- mean distance from frame center (tertiary ascending criterion).
+- `frames_seen`: confirmed frames, including frames where Deep SORT only predicts the box;
+- `frames_matched`: frames where the track was matched to a detection (`time_since_update == 0`);
+- the **median bbox height** over matched frames;
+- mean bbox area, and mean distance from the frame center.
 
-`choose_longest_track` selects max of `(frames_seen, average_area, -average_center_distance)`; the selected track ID and its frame→bbox map become `TargetTrackPlan`. If no confirmed track exists, the plan is `None` and normal/fast processing falls back to `largest`. IDs from pre-scan are used only through that recorded bbox map; there is **no second-pass track-ID association** to the pre-scan tracker.
+### 3.0 Eligibility and ranking
+
+**Status:** Accepted ([#36](https://github.com/kmch4n/SkiSense/issues/36); owner decision: exclude tracks that are too small). `choose_longest_track` considers only **eligible** tracks: those whose median matched-frame bbox height is at least `SKISENSE_LONGEST_MIN_HEIGHT_RATIO × frame height` (default `0.05`, range [0, 1]; `0` disables the filter). Among eligible tracks it selects the max of `(frames_matched, average_area, -average_center_distance)`.
+
+- The selected track ID and its frame→bbox map become `TargetTrackPlan`. The map keeps every confirmed frame, including predicted ones; their handling belongs to [#37](https://github.com/kmch4n/SkiSense/issues/37).
+- The log names the selected track, its matched frames and its median height as a percentage of the frame height.
+- If no confirmed track exists, or none is eligible, the plan is `None`. A warning reports the tallest track's median height against the threshold, and normal/fast processing falls back to `largest`.
+- **Compatibility.** The default `longest` target can change on clips where a small, long-visible person (a bystander, a distant skier) outranked the filmed skier. Ranking now counts matched frames rather than frames that include predictions. Setting the ratio to `0` disables only the size filter, not the matched-frame ranking. Scoring semantics are unchanged.
+- **Evidence for the default.** On `IMG_4460.mp4` (720p), the long-visible bystanders measured 2.6–3.6% of the frame height, and the previously selected track had pose estimates on roughly 10% of its matched frames. The intended skier measured 11.8% and had estimates on almost every matched frame. The default `0.05` leaves a margin on both sides (about 1.4× the bystanders and 0.4× the skier). An initial `0.10` was rejected because it sat within 1.2× of the skier. On `video2.mp4` and `S1040007.MP4`, the selected tracks measured 17.1% and 24.9%.
+
+**Observed before #36 (`main@df0768e` and earlier):** the ranking was `(frames_seen, average_area, -average_center_distance)` over all confirmed tracks, with no size filter, so frame count dominated and a 15×23 px bystander could win. IDs from pre-scan are used only through that recorded bbox map; there is **no second-pass track-ID association** to the pre-scan tracker.
 
 The pre-scan incurs a full separate detection/tracking pass, even in fast mode and with zoom disabled.
 

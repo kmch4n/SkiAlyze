@@ -9,7 +9,7 @@ from .config import (
     SHOW_GUI, DEVICE_PREFERENCE,
     MODEL_DIR, INPUT_DIR, OUTPUT_DIR,
     YOLO_MODEL,
-    TARGET_SELECTION_MODE,
+    TARGET_SELECTION_MODE, LONGEST_MIN_HEIGHT_RATIO,
     ZOOM_ENABLED, ZOOM_SCALE, ZOOM_SMOOTHING, ZOOM_PADDING,
     ZOOM_TARGET_AREA_RATIO, ZOOM_MAX_SCALE,
     YOLO_CONFIDENCE, DEEPSORT_MAX_AGE, DEEPSORT_N_INIT,
@@ -27,7 +27,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -61,10 +61,12 @@ class TrackStats:
 
     track_id: int
     frames_seen: int = 0
+    frames_matched: int = 0
     first_frame: Optional[int] = None
     last_frame: Optional[int] = None
     area_sum: float = 0.0
     center_distance_sum: float = 0.0
+    matched_heights: List[int] = field(default_factory=list)
 
     def update(
         self,
@@ -72,8 +74,13 @@ class TrackStats:
         bbox: BBox,
         frame_width: int,
         frame_height: int,
+        matched: bool = True,
     ) -> None:
-        """Record one visible frame for this track."""
+        """Record one confirmed frame for this track.
+
+        ``matched`` is False when Deep SORT only predicted the box (the
+        track was not matched to a detection in this frame).
+        """
         x, y, w, h = bbox
         center_x = x + w / 2
         center_y = y + h / 2
@@ -81,6 +88,9 @@ class TrackStats:
         frame_center_y = frame_height / 2
 
         self.frames_seen += 1
+        if matched:
+            self.frames_matched += 1
+            self.matched_heights.append(max(0, int(h)))
         self.first_frame = frame_number if self.first_frame is None else self.first_frame
         self.last_frame = frame_number
         self.area_sum += max(0, w) * max(0, h)
@@ -101,6 +111,13 @@ class TrackStats:
         if self.frames_seen == 0:
             return float("inf")
         return self.center_distance_sum / self.frames_seen
+
+    @property
+    def median_matched_height(self) -> float:
+        """Return the median bbox height over matched frames (0 if none)."""
+        if not self.matched_heights:
+            return 0.0
+        return float(np.median(self.matched_heights))
 
 
 @dataclass
@@ -438,14 +455,29 @@ def ltrb_to_xywh(ltrb: Tuple[float, ...], width: int, height: int) -> Optional[B
     return (x1, y1, x2 - x1, y2 - y1)
 
 
-def choose_longest_track(stats_by_id: Dict[int, TrackStats]) -> Optional[TrackStats]:
-    """Choose the most likely main skier from accumulated track stats."""
-    if not stats_by_id:
+def choose_longest_track(
+    stats_by_id: Dict[int, TrackStats],
+    frame_height: int,
+    min_height_ratio: float,
+) -> Optional[TrackStats]:
+    """Choose the main skier among tracks tall enough to analyze (Issue #36).
+
+    A track is eligible when its median matched-frame bbox height reaches
+    ``min_height_ratio * frame_height`` (0 disables the filter). Eligible
+    tracks rank by ``(frames_matched, average_area, -average_center_distance)``.
+    Returns None when no track is eligible.
+    """
+    min_height = min_height_ratio * frame_height
+    eligible = [
+        stats for stats in stats_by_id.values()
+        if stats.frames_matched > 0 and stats.median_matched_height >= min_height
+    ]
+    if not eligible:
         return None
     return max(
-        stats_by_id.values(),
+        eligible,
         key=lambda stats: (
-            stats.frames_seen,
+            stats.frames_matched,
             stats.average_area,
             -stats.average_center_distance,
         ),
@@ -495,22 +527,35 @@ def build_longest_track_plan(
 
             track_id = int(track.track_id)
             stats = stats_by_id.setdefault(track_id, TrackStats(track_id=track_id))
-            stats.update(frame_number, bbox, width, height)
+            matched = getattr(track, "time_since_update", 0) == 0
+            stats.update(frame_number, bbox, width, height, matched=matched)
             bboxes_by_track.setdefault(track_id, {})[frame_number] = bbox
 
     pbar.close()
     cap.release()
 
-    selected_stats = choose_longest_track(stats_by_id)
-    if selected_stats is None:
+    if not stats_by_id:
         log_message("Warning: no confirmed tracks found; falling back to largest-person target.")
         return None
 
-    coverage = selected_stats.frames_seen / max(1, total_frames) * 100
+    selected_stats = choose_longest_track(stats_by_id, height, LONGEST_MIN_HEIGHT_RATIO)
+    if selected_stats is None:
+        tallest = max(stats_by_id.values(), key=lambda s: s.median_matched_height)
+        log_message(
+            "Warning: no track reaches the minimum median height "
+            f"{LONGEST_MIN_HEIGHT_RATIO:.0%} of the frame "
+            f"(tallest: id={tallest.track_id}, "
+            f"{tallest.median_matched_height / max(1, height):.1%}); "
+            "falling back to largest-person target."
+        )
+        return None
+
+    coverage = selected_stats.frames_matched / max(1, total_frames) * 100
     log_message(
         "Target track selected: "
         f"id={selected_stats.track_id}, "
-        f"frames={selected_stats.frames_seen}/{total_frames} ({coverage:.1f}%)"
+        f"matched={selected_stats.frames_matched}/{total_frames} ({coverage:.1f}%), "
+        f"median height={selected_stats.median_matched_height / max(1, height):.1%} of frame"
     )
     return TargetTrackPlan(
         track_id=selected_stats.track_id,
