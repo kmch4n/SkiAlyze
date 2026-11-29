@@ -243,6 +243,9 @@ See `.env.example` for the full surface. Important settings:
   knee / ankle (default `0.3`). Same `sam3d` caveat.
 - `SKISENSE_ROI_PADDING`: ROI bbox expansion ratio before pose
   estimation (default `0.3`).
+- `SKISENSE_LONGEST_MIN_HEIGHT_RATIO`: minimum median bbox height of a
+  `longest` candidate as a fraction of the frame height (default `0.05`,
+  `0` disables); tracks below it are excluded from the pre-scan choice.
 - `SKISENSE_ZOOM_TARGET_AREA_RATIO` / `SKISENSE_ZOOM_MAX_SCALE` drive the
   dynamic zoom. `SKISENSE_ZOOM_SCALE`, `SKISENSE_ZOOM_SMOOTHING`, and
   `SKISENSE_ZOOM_PADDING` are accepted for compatibility but unused.

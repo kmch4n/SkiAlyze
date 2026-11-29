@@ -66,6 +66,7 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 | `SKISENSE_DEEPSORT_MAX_AGE` | `30` | Integer >=1; tracker age in frames |
 | `SKISENSE_DEEPSORT_N_INIT` | `1` | Integer >=1; frames required for confirmed track |
 | `SKISENSE_TARGET_SELECTION_MODE` | `longest` | `longest`, `largest`; overridden by video CLI |
+| `SKISENSE_LONGEST_MIN_HEIGHT_RATIO` | `0.05` | Float [0,1]; a `longest` candidate's median matched bbox height must reach this fraction of the frame height; `0` disables the filter ([video-processing §3.0](video-processing.md#30-eligibility-and-ranking), [#36](https://github.com/kmch4n/SkiSense/issues/36)) |
 | `SKISENSE_POSE_VISIBILITY_THRESHOLD` | `0.5` | Float [0,1]; non-leg landmark visibility |
 | `SKISENSE_POSE_VISIBILITY_THRESHOLD_LEGS` | `0.3` | Float [0,1]; hip/knee/ankle/foot landmark visibility |
 | `SKISENSE_ROI_PADDING` | `0.3` | Float [0,1]; bbox expansion on each side for ROI-mode inference |
