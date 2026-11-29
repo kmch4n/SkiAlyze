@@ -17,7 +17,7 @@
 - Portrait with zoom enabled uses `max(1, 0.75 × clamped requested scale)` before safe-rectangle capping. This adjustment does not affect source-size output or portrait output with zoom disabled.
 - Centering uses the **visible selected box midpoint**, tolerates at most 1 output pixel of error, and pads outside the source with opaque black; it never chooses a different subject.
 - The new render path fits the visible selected box within the output safe rectangle, including the portrait panel's 232 px top bound; best-effort in-source shifting may remove horizontal margin at a source edge.
-- No Web alpha API/SQL/export change in this implementation. The branch was rebased onto `main@72ed32a` after Issue #37 merged. The original worktree is separate and was not edited for this PoC.
+- No Web alpha API/SQL/export change in this implementation. The branch includes `main@f56b62d` after Issue #37 and PR #43 merged. No tracked file in the original worktree was edited for this PoC; ignored handoff media was written to its `output/` directory.
 - Complete spec changes before executable changes. Tests must declare the new MOB contract IDs; no model weights or personal ski footage enter the repository.
 
 ## Review focus
@@ -71,7 +71,7 @@
 **Files:** Update `docs/spec/verification-matrix.md`, this plan's evidence notes, affected README/help text and any observed specs only after code has made their as-is statements true. Do not change accepted Web alpha DTOs or schema.
 
 - [x] Decode a three-frame synthetic `mp4v` output and assert 720×1280, source FPS and frame count; test geometry/padding and writer unavailability in isolated unit tests. Both real best shots are 720×1280. A synthetic scored best-shot fixture remains untested.
-- [x] Run both owner-supplied clips in normal YOLO26 mode, inspect selected-person positioning, whole-box fit and panel legibility. The CLI outputs remain silent. Separate H.264/AAC PoC handoff files fully decoded on Windows. Fast-mode real inference is outside this requested PoC; actual phone playback is still required before claiming phone compatibility.
+- [x] Run both owner-supplied clips in normal YOLO26 mode after integrating `main@f56b62d`, inspect selected-person positioning, whole-box fit and panel legibility. The CLI outputs remain silent. Separate H.264/AAC PoC handoff files fully decoded on Windows. Fast-mode real inference is outside this requested PoC; actual phone playback is still required before claiming phone compatibility.
 - [x] Rebase after Issue #37 merged, reconcile changed track eligibility and rerun selection/render tests. Issue #23 remains a separate default-crop issue.
 - [ ] Run `git diff --check`, inspect changed files and acceptance criteria, seek independent code/spec review, then create a PR using `.github/pull_request_template.md`. Record exact checks and unverified hardware. Use the repository's gitmoji commit rules.
 
