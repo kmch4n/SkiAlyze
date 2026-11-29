@@ -61,11 +61,7 @@ python -m unittest discover -s tests -p 'test_traceability.py' -v
 python -m unittest discover -s tests -v
 ```
 
-<<<<<<< HEAD
-The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, shoulder-tilt folding and its grading thresholds, plus relative Markdown links. They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
-=======
-The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, relative Markdown links, plus test-to-contract traceability (`test_traceability.py`). They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
->>>>>>> origin/main
+The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, shoulder-tilt folding and its grading thresholds, relative Markdown links, plus test-to-contract traceability (`test_traceability.py`). They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
 
 ## Traceability maintenance
 
