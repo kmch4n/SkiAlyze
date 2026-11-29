@@ -26,9 +26,9 @@ Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet em
 
 ## 3. Longest-track pre-scan
 
-`build_longest_track_plan` reopens the entire video with a **separate** capture and fresh tracker, processes every readable frame, records every confirmed valid track bbox (clipped to the frame) by **one-based frame number**, and gathers per track:
+`build_longest_track_plan` reopens the entire video with a **separate** capture and fresh tracker, processes every readable frame, records each confirmed track's bbox (clipped to the frame) by **one-based frame number** on the frames where the track is **usable** (§3.2), and gathers per track:
 
-- `frames_seen`: confirmed frames, including frames where Deep SORT only predicts the box;
+- `frames_seen`: recorded frames, that is, matched frames plus predicted frames within the coasting grace (§3.2);
 - `frames_matched`: frames where the track was matched to a detection (`time_since_update == 0`);
 - the **median bbox height** over matched frames;
 - mean bbox area, and mean distance from the frame center.
@@ -37,7 +37,7 @@ Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet em
 
 **Status:** Accepted ([#36](https://github.com/kmch4n/SkiSense/issues/36); owner decision: exclude tracks that are too small). `choose_longest_track` considers only **eligible** tracks: those whose median matched-frame bbox height is at least `SKISENSE_LONGEST_MIN_HEIGHT_RATIO × frame height` (default `0.05`, range [0, 1]; `0` disables the filter). Among eligible tracks it selects the max of `(frames_matched, average_area, -average_center_distance)`.
 
-- The selected track ID and its frame→bbox map become `TargetTrackPlan`. The map keeps every confirmed frame, including predicted ones; their handling belongs to [#37](https://github.com/kmch4n/SkiSense/issues/37).
+- The selected track ID and its frame→bbox map become `TargetTrackPlan`. The map contains only the frames where the track was usable (§3.2, [#37](https://github.com/kmch4n/SkiSense/issues/37)); later predicted frames are absent, so they are missing-target frames.
 - The log names the selected track, its matched frames and its median height as a percentage of the frame height.
 - If no confirmed track exists, or none is eligible, the plan is `None`. A warning reports the tallest track's median height against the threshold, and normal/fast processing falls back to `largest`.
 - **Compatibility.** The default `longest` target can change on clips where a small, long-visible person (a bystander, a distant skier) outranked the filmed skier. Ranking now counts matched frames rather than frames that include predictions. Setting the ratio to `0` disables only the size filter, not the matched-frame ranking. Scoring semantics are unchanged.
@@ -56,12 +56,27 @@ The pre-scan incurs a full separate detection/tracking pass, even in fast mode a
 | Active mode | Normal video | Fast video |
 | --- | --- | --- |
 | `longest` (plan exists) | That frame's bbox from the pre-scan plan | That frame's bbox from the pre-scan plan |
-| `largest` | Sticky tracked target: keep the current Deep SORT track while it is confirmed, otherwise switch to the confirmed track with the largest bbox | The full-frame pose with the largest `detection_bbox` in each frame (no tracker runs in fast mode) |
+| `largest` | Sticky tracked target: keep the current Deep SORT track while it is **usable** (§3.2), otherwise switch to the largest track **matched in this frame** | The full-frame pose with the largest `detection_bbox` in each frame (no tracker runs in fast mode) |
 
 - The selected bbox is matched to a pose with the existing rule (exact `detection_bbox` equality, otherwise the highest IoU **> 0.05**). The info panel, the bbox and the skeleton all describe that one matched pose.
 - **Missing target.** When the mode yields no bbox for a frame (the planned track is absent, or no confirmed track exists), or no pose matches the bbox, the frame has **no analysis**: no panel, no skeleton, and it is not considered for the best shot. Another person is **never** substituted. With zoom enabled, the crop follows the existing lost-target rule (hold the last target for up to 29 frames).
 - If a bbox was selected but no pose matched, that bbox is still drawn and still drives the zoom.
 - **Compatibility.** With zoom enabled, normal-video output is unchanged. Fast `longest` changes on frames where the planned track is absent: those frames previously fell back to the largest visible person. With zoom disabled, the selected person, the panel and the best shot can change, the overlay is now drawn, and `longest` adds the pre-scan cost. Scoring semantics are unchanged.
+
+### 3.2 Usable tracks and coasting grace
+
+**Status:** Accepted ([#37](https://github.com/kmch4n/SkiSense/issues/37); owner decision: keep a lost target for a short grace period, then switch). Deep SORT keeps an unmatched track *confirmed* for up to `SKISENSE_DEEPSORT_MAX_AGE` frames and reports a Kalman-predicted box for it (`time_since_update > 0`, called *coasting*). A confirmed track is **usable** in a frame when its box, clipped to the frame, is non-empty and either:
+
+- it was matched to a detection in this frame (`time_since_update == 0`); or
+- it is coasting for at most `SKISENSE_TARGET_COAST_FRAMES` frames (default `5`, integer ≥ 0; `0` means matched frames only) **and** the centre of its predicted box lies inside the frame.
+
+Rules:
+1. **Sticky `largest`** (`StickyLargestTargetSelector`) keeps the current track only while it is usable, and returns its **clipped** box. Otherwise it selects the largest track **matched in this frame** (by clipped area) and remembers it. If no track is matched, the result is `None` (missing target, §3.1). A coasting track is never selected as a *new* target.
+2. **`longest` pre-scan** records a track's box only on its usable frames (§3, §3.0). Ranking still counts matched frames only.
+3. A box whose centre is outside the frame is never selected, recorded or used for zoom, even within the grace period.
+4. **Compatibility.** Normal `largest` now switches to a visible person after the grace period, instead of following a prediction for up to 30 frames. It never targets a box outside the frame. `longest` plans lose predicted frames beyond the grace period; those frames become missing-target frames, so zoom holds the last target (§3.1). Scoring semantics are unchanged.
+
+**Observed before #37 (`main@5bb6157` and earlier):** any confirmed track was eligible. The selector returned unclipped predicted boxes for up to 30 frames and could switch to a coasting track whose box lay entirely outside the frame. On `IMG_4460.mp4` (normal `largest`) the chosen track was coasting on 50 frames while another person was matched, 44 of those frames had no analysis, and 18 boxes lay fully outside the frame.
 
 ## 4. Normal per-frame algorithm
 

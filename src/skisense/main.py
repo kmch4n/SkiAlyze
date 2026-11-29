@@ -9,7 +9,7 @@ from .config import (
     SHOW_GUI, DEVICE_PREFERENCE,
     MODEL_DIR, INPUT_DIR, OUTPUT_DIR,
     YOLO_MODEL,
-    TARGET_SELECTION_MODE, LONGEST_MIN_HEIGHT_RATIO,
+    TARGET_SELECTION_MODE, LONGEST_MIN_HEIGHT_RATIO, TARGET_COAST_FRAMES,
     ZOOM_ENABLED, ZOOM_SCALE, ZOOM_SMOOTHING, ZOOM_PADDING,
     ZOOM_TARGET_AREA_RATIO, ZOOM_MAX_SCALE,
     YOLO_CONFIDENCE, DEEPSORT_MAX_AGE, DEEPSORT_N_INIT,
@@ -26,7 +26,7 @@ from .errors import (
     VideoOutputError,
 )
 from .pose_topology import MHR_BODY, PoseTopology
-from .target_selection import StickyLargestTargetSelector
+from .target_selection import StickyLargestTargetSelector, usable_box
 from .zoom_tracker import ZoomTracker
 
 import inspect
@@ -568,9 +568,9 @@ def build_longest_track_plan(
             tracks = tracker.update_tracks(detections, frame=frame)
 
             for track in tracks:
-                if not track.is_confirmed():
-                    continue
-                bbox = ltrb_to_xywh(track.to_ltrb(), width, height)
+                # Only usable frames are recorded: matched, or coasting
+                # within the grace with the predicted centre in frame (#37).
+                bbox = usable_box(track, width, height, TARGET_COAST_FRAMES)
                 if bbox is None:
                     continue
 
@@ -964,7 +964,9 @@ def process_video(
         tracker = None
         if not fast_mode and active_target_mode == "largest":
             tracker = create_deepsort_tracker(DEVICE_STR)
-        target_selector = StickyLargestTargetSelector()
+        target_selector = StickyLargestTargetSelector(
+            frame_width=width, frame_height=height, coast_frames=TARGET_COAST_FRAMES,
+        )
 
         latest_pose_analysis = None
 
