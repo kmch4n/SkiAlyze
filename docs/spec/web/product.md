@@ -1,7 +1,7 @@
 # SkiSense Web: product requirements
 
 **Direction: Accepted** (owner selected Web-first, 2026-11-29).
-**Detailed requirements: Proposed for review.** No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
+**Detailed requirements: Proposed for review.** Approval of product scope and the investigation plan does not accept all implementation details; see [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
 
 ## Purpose
 

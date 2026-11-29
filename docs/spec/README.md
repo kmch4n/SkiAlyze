@@ -26,7 +26,7 @@ Read [system-overview.md](system-overview.md) for orientation; follow links into
 
 ## Web-first target design
 
-The owner selected a local Web interface as the next product direction on 2026-11-29. The following documents specify the proposed implementation at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`. They do not describe an implemented Web application. Review and accept the detailed contracts before production code changes.
+The owner selected a local Web interface as the next product direction on 2026-11-29. The following documents specify the proposed implementation at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`. They do not describe an implemented Web application. Review the product scope and investigation plan first; resolve evidence-dependent decisions through risk spikes, then accept only the affected contract slice and its dependencies before corresponding production code changes. See [staged contract acceptance](web/delivery-and-verification.md#contract-acceptance-by-implementation-slice).
 
 | File | Responsibility |
 | --- | --- |
