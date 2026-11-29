@@ -3,7 +3,7 @@
 Selection is independent of zoom: zoom only crops around whatever target
 these rules choose (docs/spec/video-processing.md §3.1, Issue #15).
 """
-from typing import Iterable, Optional, Tuple
+from typing import Hashable, Iterable, Optional, Tuple
 
 BBox = Tuple[int, int, int, int]
 
@@ -23,7 +23,8 @@ class StickyLargestTargetSelector:
     """
 
     def __init__(self) -> None:
-        self.track_id: Optional[int] = None
+        # deep_sort_realtime assigns string IDs; only equality is required.
+        self.track_id: Optional[Hashable] = None
 
     def select(self, tracks: Iterable) -> Optional[BBox]:
         """Return the selected track's bbox, or None without confirmed tracks."""

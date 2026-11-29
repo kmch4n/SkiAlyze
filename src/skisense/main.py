@@ -499,7 +499,7 @@ def build_longest_track_plan(
 
     selected_stats = choose_longest_track(stats_by_id)
     if selected_stats is None:
-        log_message("Warning: no confirmed tracks found; falling back to largest-person zoom.")
+        log_message("Warning: no confirmed tracks found; falling back to largest-person target.")
         return None
 
     coverage = selected_stats.frames_seen / max(1, total_frames) * 100
@@ -696,7 +696,9 @@ def process_video(
         video_file: Video filename in input/ directory. Defaults to "video.mp4".
         high_precision: If True, use frame interpolation for higher accuracy.
         fast_mode: If True, run full-frame pose estimation without Deep SORT.
-        target_mode: "longest" locks zoom to the longest visible track.
+        target_mode: "longest" follows the longest visible track; "largest"
+            follows the sticky tracked (normal) or largest (fast) person.
+            Independent of zoom.
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
             ``SKISENSE_POSE_BACKEND`` when given.
     """

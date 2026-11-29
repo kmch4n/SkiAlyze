@@ -5,7 +5,7 @@ centered in the output video.
 """
 import numpy as np
 import cv2
-from typing import Optional, Tuple, List
+from typing import Hashable, Optional, Tuple, List
 
 from .target_selection import StickyLargestTargetSelector
 
@@ -61,7 +61,7 @@ class ZoomTracker:
         self.last_valid_target: Optional[Tuple[float, float, float]] = None  # (cx, cy, scale)
 
     @property
-    def main_track_id(self) -> Optional[int]:
+    def main_track_id(self) -> Optional[Hashable]:
         """Track ID chosen by the legacy ``select_main_target`` path."""
         return self._target_selector.track_id
 

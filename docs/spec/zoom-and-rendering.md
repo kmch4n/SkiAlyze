@@ -14,11 +14,11 @@ The drawing helpers convert normalized output coordinates to output pixels by mu
 
 ## 2. Target selection state
 
-`ZoomTracker` holds `main_track_id`, `last_valid_target = (center_x,center_y,scale)`, `frames_since_detection`, and `smooth_center_x/y/scale`. Despite the historical names, **no exponential smoothing** is performed; each current valid bbox immediately sets the new center and scale.
+`ZoomTracker` holds `last_valid_target = (center_x,center_y,scale)`, `frames_since_detection`, and `smooth_center_x/y/scale`. Despite the historical names, **no exponential smoothing** is performed; each current valid bbox immediately sets the new center and scale.
 
 The sticky `largest` rule lives in `StickyLargestTargetSelector` (`src/skisense/target_selection.py`). It filters confirmed Deep SORT tracks, keeps the previously selected track ID while that track is confirmed, otherwise picks the confirmed track with the largest bbox area and remembers its ID. The main pipeline owns one selector independently of zoom ([video-processing.md §3.1](video-processing.md#31-target-selection-contract), [#15](https://github.com/kmch4n/SkiSense/issues/15)) and passes only the selected bbox to `process_bbox`.
 
-For compatibility, `ZoomTracker.select_main_target(tracks, rects)` delegates to its own selector instance (`rects` is ignored), and `main_track_id` reads that selector's ID. Only the legacy `process_frame` uses this path. `reset()` clears the selector.
+For compatibility, `ZoomTracker.select_main_target(tracks, rects)` delegates to its own selector instance (`rects` is ignored), and `main_track_id` is a read-only property that returns that selector's ID. Only the legacy `process_frame` uses this path. `reset()` clears the selector.
 
 The `longest` pre-scan plan is implemented in `main.py`, **not** in `ZoomTracker`. See [video-processing.md](video-processing.md).
 

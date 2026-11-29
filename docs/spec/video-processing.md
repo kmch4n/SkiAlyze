@@ -60,10 +60,10 @@ For each successfully decoded frame (`current_frame` starts at 1):
 4. Select the target bbox for the frame (§3.1), independently of zoom, and match retained poses to it. No match yields `None` analysis.
 5. With zoom **enabled**, process the target bbox through `zoom_tracker.process_bbox`, centred on the selected entry's torso center converted to full-frame coordinates, if available. With zoom **disabled**, use the uncropped frame and the identity transform.
 6. Draw the selected target's overlay and the info panel if an analysis is available; update `latest_pose_analysis` to the **current frame's** analysis or `None`.
-
-**Observed before #15:** with zoom disabled, the analysis of the **first** pose in YOLOv8x detection order was used, no target bbox or skeleton was drawn, and Deep SORT tracks in active `largest` mode were computed but unused.
 7. If this frame has an analysis with score **strictly greater** than the best seen so far, retain a **copy of the annotated frame**.
 8. Call `out.write(output_frame)`; optionally show GUI and stop if user presses `q`.
+
+**Observed before #15:** with zoom disabled, the analysis of the **first** pose in YOLOv8x detection order was used, no target bbox or skeleton was drawn, and Deep SORT tracks in active `largest` mode were computed but unused.
 
 A person can be detected but have no usable pose; in that case its bbox may still drive zoom, while the panel is absent. Score zero can be remembered as a candidate but will **not be saved as best_shot.jpg** by final export.
 

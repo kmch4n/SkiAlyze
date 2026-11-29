@@ -47,7 +47,7 @@ Run:
 
 ```bash
 python run.py video.mp4                     # process a video (input/video.mp4 by default)
-python run.py --fast video.mp4              # full-frame pose; longest+zoom may pre-scan with YOLO/Deep SORT
+python run.py --fast video.mp4              # full-frame pose; longest still pre-scans with YOLO/Deep SORT
 python run.py --pose-backend sam3d video.mp4    # optional 3D pose engine (CUDA required)
 python run.py --pose-backend yolo11 video.mp4   # earlier 2D pose engine
 python run.py skier.jpg --image             # process a single image
