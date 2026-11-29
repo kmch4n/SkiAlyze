@@ -12,15 +12,14 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import torch
 
 import src.skisense as skisense_pkg
 
-# ``src.skisense.main`` the attribute is the ``main`` function alias, so load
-# the submodule explicitly.
+# Load the video pipeline submodule explicitly by its dotted name.
 skisense_main = importlib.import_module("src.skisense.main")
 
 WIDTH, HEIGHT, FPS = 64, 48, 10.0
@@ -114,11 +113,14 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def _run(self, frame_count: int, writer_factory=None):
+    def _run(self, frame_count: int, writer_factory=None, fast_mode=True,
+             target_mode="largest", zoom=False, extra_patches=None):
         with ExitStack() as stack:
             stack.enter_context(patch.object(skisense_main, "INPUT_DIR", str(self.input_dir)))
             stack.enter_context(patch.object(skisense_main, "OUTPUT_DIR", str(self.output_dir)))
-            stack.enter_context(patch.object(skisense_main, "ZOOM_ENABLED", False))
+            stack.enter_context(patch.object(skisense_main, "ZOOM_ENABLED", zoom))
+            for name, value in (extra_patches or {}).items():
+                stack.enter_context(patch.object(skisense_main, name, value))
             stack.enter_context(patch.object(skisense_main, "SHOW_GUI", False))
             stack.enter_context(patch.object(
                 skisense_main, "resolve_device",
@@ -139,7 +141,7 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
                     skisense_main.cv2, "VideoWriter", side_effect=writer_factory,
                 ))
             skisense_main.process_video(
-                video_file="clip.mp4", fast_mode=True, target_mode="largest",
+                video_file="clip.mp4", fast_mode=fast_mode, target_mode=target_mode,
             )
 
     def _run_dirs(self):
@@ -159,6 +161,31 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
         self.assertEqual(self._run_dirs(), [])
         self.assertNotIn(COMPLETION_MESSAGE, " ".join(self.logs))
         self.assertTrue(any("mp4v" in line for line in self.logs))
+
+    def test_writer_open_failure_precedes_detector_and_prescan(self):
+        detector = MagicMock()
+        prescan = MagicMock()
+        with self.assertRaises(skisense_main.VideoOutputError):
+            self._run(
+                frame_count=3,
+                writer_factory=lambda *_a: _FakeWriter(opened=False),
+                fast_mode=False,
+                target_mode="longest",
+                zoom=True,
+                extra_patches={
+                    "load_yolo_model": detector,
+                    "build_longest_track_plan": prescan,
+                },
+            )
+        detector.assert_not_called()
+        prescan.assert_not_called()
+        self._assert_released()
+
+    def test_writer_failure_is_reported_even_if_cleanup_fails(self):
+        with patch.object(skisense_main.os, "rmdir", side_effect=OSError("locked")):
+            with self.assertRaises(skisense_main.VideoOutputError):
+                self._run(frame_count=3, writer_factory=lambda *_a: _FakeWriter(opened=False))
+        self._assert_released()
 
     def test_successful_export_writes_a_nonempty_video(self):
         self._run(frame_count=3)

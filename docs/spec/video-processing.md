@@ -66,7 +66,7 @@ YOLO26/YOLO11 pose models can detect people during full-frame inference. **SAM3D
 
 ## 6. Exit, best shot and lifecycle
 
-On loop termination or GUI interruption, save `best_shot.jpg` only if a best frame exists **and `best_score > 0`**. The first frame attaining the maximum wins (strict `>` comparison). The file is rendered/cropped exactly as the output video frame, not a clean source frame. Release capture, writer and pose backend; destroy OpenCV windows if GUI enabled. There is no explicit post-export MP4 validation, no measured inference quality criterion, no per-frame CSV/JSON score history and no transactional cleanup on unexpected exceptions.
+On loop termination or GUI interruption, save `best_shot.jpg` only if a best frame exists **and `best_score > 0`**. The first frame attaining the maximum wins (strict `>` comparison). The file is rendered/cropped exactly as the output video frame, not a clean source frame. Release capture, writer and pose backend; destroy OpenCV windows if GUI enabled. Beyond the writer-open and non-empty-file checks of [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract), there is no MP4 validation, no measured inference quality criterion, no per-frame CSV/JSON score history and no transactional cleanup on unexpected exceptions.
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 

@@ -37,7 +37,8 @@ Still-image mode writes an annotation image even when no person was detected, in
 | No frame decoded, or annotated file missing/empty after `release()` | **Accepted:** raises `VideoOutputError` after resources are released; no completion message (§3.1) | Per-frame `write` return values are not available from OpenCV; truncation inside a non-empty file is not detected |
 | Invalid image file / decode failure | Logs then returns after backend initialization | Backend is **not closed** on this early path |
 | Failed `cv2.imwrite` (still or best shot) | Return boolean not checked | Silent missing JPEG possible |
-| `shutil.copy2` fails | Exception can propagate | Partial output, cleanup not guaranteed |
+| `shutil.copy2` fails | Exception can propagate; since §3.1 the copy runs after the writer opens, so the open writer, capture and backend are not released | Partial output, cleanup not guaranteed ([#24](https://github.com/kmch4n/SkiSense/issues/24)) |
+| Fast mode with a backend lacking `estimate_full_frame` | Logs an error and returns after the writer opened and the input was copied; exit status 0 | Leaves `video.mp4` and an empty annotated file ([#24](https://github.com/kmch4n/SkiSense/issues/24)) |
 | No detected person in image | Writes unannotated image | Expected fallback, no score |
 | Pose estimate unavailable in video | No current info panel for that frame; target bbox may still zoom | Best-shot uses only successful analyses |
 | Target lost in zoom | Last valid zoom held for 1–29 missing frames; reset at 30 | No explicit lost-target warning |
@@ -51,13 +52,13 @@ Still-image mode writes an annotation image even when no person was detected, in
 1. **Open check.** Right after constructing `cv2.VideoWriter`, `process_video` checks `isOpened()`. This happens before the input copy, the `longest` pre-scan, detector loading and any pose inference. On failure it:
    - logs `Error:` with the output path, codec `mp4v`, FPS and frame size, and a hint (codec support in the OpenCV build, write permission);
    - releases the capture, the writer and the pose backend;
-   - removes the run's output directory if it is empty (it is never removed while it holds files);
+   - removes the run's output directory if it is empty (it is never removed while it holds files; if removal fails, it logs a warning and still raises the writer error);
    - raises `VideoOutputError` (a `RuntimeError` subclass exported from `skisense.main`).
 2. **Completion check.** After the loop, and after releasing the capture, writer and backend, the run is successful only if at least one frame was written **and** the annotated file exists with a nonzero size. Otherwise it logs `Error:` and raises `VideoOutputError`. The source copy and any best shot already written are kept. The completion message `処理が完了しました` is logged **only** on success.
 3. **CLI.** `run.py` catches `VideoOutputError` and exits with status **1** without a traceback (the cause is already logged). Other early returns keep their observed exit status 0 until [#24](https://github.com/kmch4n/SkiSense/issues/24) defines the general failure taxonomy.
 4. **Non-goals.** Exception-safe cleanup of the frame loop, `imwrite` checks, interrupt reporting and validating input before backend construction remain in #24. Readability of the MP4 by other players is not verified.
 
-Acceptance tests (CPU, mocked capture and backend; `tests/test_video_output.py`): writer-open failure, success with a real `mp4v` writer into a temporary directory, zero decoded frames, and a writer that opens but leaves no file.
+Acceptance tests (CPU, mocked capture and backend; `tests/test_video_output.py`): writer-open failure (fast path, and normal `longest` with zoom, before the detector load and the pre-scan), a failing directory cleanup, success with a real `mp4v` writer into a temporary directory, zero decoded frames, and a writer that opens but leaves no file.
 
 An early return inside `process_video` or `process_image` does **not** use `sys.exit(nonzero)`, except for `VideoOutputError` (§3.1). Do not rely on shell exit status to confirm output success. The video pipeline does not perform atomic output moves, deep integrity validation (beyond the nonempty-file check in §3.1), retry, checksum, or rollback.
 
@@ -69,4 +70,4 @@ The standard successful video path releases `cv2.VideoCapture`, `cv2.VideoWriter
 
 ## 5. Required future contracts
 
-Before implementing robust I/O, specify: validation before costly inference, explicit nonzero exit/raised exceptions, writer-open and post-write checks, atomic/unique output directories, canonical source file naming, source metadata preservation, partial-output cleanup and deterministic no-person behavior. Add mock tests for unsupported codecs, unwritable output, invalid FPS, corrupt images, copy failures and interrupt handling. [Issue #17](https://github.com/kmch4n/SkiSense/issues/17) explicitly covers MP4 writer validation.
+Writer-open and post-write checks are specified in §3.1 ([#17](https://github.com/kmch4n/SkiSense/issues/17)). Before implementing the remaining robust I/O ([#24](https://github.com/kmch4n/SkiSense/issues/24), [#27](https://github.com/kmch4n/SkiSense/issues/27)), specify: validation before costly inference, explicit nonzero exit/raised exceptions for the other failures, atomic/unique output directories, canonical source file naming, source metadata preservation, partial-output cleanup and deterministic no-person behavior. Add mock tests for invalid FPS, corrupt images, copy failures and interrupt handling.

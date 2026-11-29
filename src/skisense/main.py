@@ -758,8 +758,12 @@ def process_video(
         out.release()
         cap.release()
         pose_backend.close()
-        if not os.listdir(output_dir):
-            os.rmdir(output_dir)
+        try:
+            if not os.listdir(output_dir):
+                os.rmdir(output_dir)
+        except OSError as exc:
+            # Cleanup is best effort; never hide the writer failure.
+            log_message(f"Warning: could not remove {output_dir}: {exc}")
         raise VideoOutputError(f"Could not open video writer: {output_video_path}")
 
     shutil.copy2(video_path, input_copy_path)
