@@ -1,7 +1,7 @@
 # Specification-to-code-to-evidence matrix
 
 **Status:** Source-inspection baseline at `main@f95d68c` (2026-11-20).
-**Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured static workflow (not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect.
+**Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured static workflow (not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect; `**Retired**` = behavior removed, row kept so the ID is never reused, and no test may declare it ([change-protocol.md §6](change-protocol.md#6-test-lifecycle)).
 
 This document maps important behavioral claims to ownership, existing evidence and remaining acceptance work; it **does not assert that all tests passed**. The named test suite is `unittest`, but the existing CI job runs only Python compilation and the stdlib-only `test_docs_links.py` and `test_traceability.py`.
 
@@ -61,7 +61,7 @@ python -m unittest discover -s tests -p 'test_traceability.py' -v
 python -m unittest discover -s tests -v
 ```
 
-The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, plus relative Markdown links. They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
+The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, relative Markdown links, plus test-to-contract traceability (`test_traceability.py`). They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
 
 ## Traceability maintenance
 
