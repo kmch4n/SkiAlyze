@@ -26,7 +26,8 @@ the best-scoring frame, and per-joint readouts are written to disk.
   ankle in 3D with SAM 3D Body; shoulder tilt in 2D
 - **Overall score** — 0–100 over the angles that can be measured
 - **Multi-person tracking** — Deep SORT keeps a stable ID across frames
-- **Auto zoom & centering** — keeps the skier's torso centered
+- **Auto zoom** — follows the selected skier; framing can shift near source edges
+- **Portrait and strict-center video** — optional 720×1280 output and selected-person centering with black padding at source edges
 - **Best-shot extraction** — saves the highest-scoring frame
 
 ## Quick start
@@ -50,6 +51,7 @@ python run.py video.mp4                     # process a video (input/video.mp4 b
 python run.py --fast video.mp4              # full-frame pose; longest still pre-scans with YOLO/Deep SORT
 python run.py --pose-backend sam3d video.mp4    # optional 3D pose engine (CUDA required)
 python run.py --pose-backend yolo11 video.mp4   # earlier 2D pose engine
+python run.py video.mp4 --video-format portrait --center-person  # 9:16 video, selected person centered
 python run.py skier.jpg --image             # process a single image
 ```
 
@@ -58,6 +60,14 @@ Output is written to `output/YYYYMMDD_HHMMSS/` (`video_pose.mp4`,
 success, 1 on a failure (invalid input, output error or unexpected
 error), 2 on invalid arguments, and 130 when interrupted with `q` or
 Ctrl+C; see [docs/spec/output-and-failure-semantics.md](docs/spec/output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes).
+
+`--video-format portrait` writes `video_pose_portrait.mp4` (or
+`video_pose_fast_portrait.mp4` with `--fast`) at 720×1280. `--center-person`
+keeps the midpoint of the selected **visible** person box at the output
+center while that box exists; missing detections cannot be recovered by
+framing. Both options are video-only. The generated `mp4v` MP4 has no audio;
+phone playback and social-platform compatibility are not guaranteed. See
+the [rendering contract](docs/spec/mobile-video-and-centering.md).
 
 To compare pose models on the same skier frames, see
 [Pose model comparison](docs/pose_comparison.md). For example:
