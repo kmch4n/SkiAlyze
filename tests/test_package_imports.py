@@ -49,6 +49,16 @@ class PackageImportTest(unittest.TestCase):
         )
         self.assertEqual(output, "False True True True True")
 
+    def test_main_attribute_is_the_submodule_on_first_access(self):
+        output = _run_python(
+            "import sys\n"
+            "import src.skisense as pkg\n"
+            "module = pkg.main\n"
+            "print(module is sys.modules['src.skisense.main'],"
+            " 'main' in pkg.__all__, '_importlib' in dir(pkg))\n"
+        )
+        self.assertEqual(output, "True False False")
+
     def test_unknown_attribute_raises_attribute_error(self):
         output = _run_python(
             "import src.skisense as pkg\n"

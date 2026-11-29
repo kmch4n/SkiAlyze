@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unit-tests:
     name: Full unittest suite on CPU (mocked models, no weights)
@@ -32,4 +36,5 @@ jobs:
       - name: Run unit tests
         env:
           SKISENSE_DEVICE: cpu
+          TQDM_DISABLE: "1"
         run: python -m unittest discover -s tests -v

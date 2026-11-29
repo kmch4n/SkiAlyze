@@ -77,12 +77,13 @@ Regular processing backends are `yolo26` (default), `yolo11`, and `sam3d`; `rtmw
 | `src/skisense/_logging.py` | Log/warning suppression and file-descriptor stderr redirection |
 | `src/skisense/pose_comparison.py` | Sample selection, model loop, comparison JPEG/HTML/JSON |
 | `src/skisense/compare_rtmw3d.py` | Optional RTMW3D projected 2D adapter; no score |
-| `tests/` | Backend-selection and comparison unit tests; docs link check |
+| `tests/` | Backend-selection, comparison, package-import, still-image and normal-video smoke unit tests; docs link check; `tests/fakes.py` shared capture/backend/pipeline harness (not a test module) |
 | `.github/workflows/static-checks.yml` | PR/main Python compilation and Markdown relative-link checks |
+| `.github/workflows/unit-tests.yml` | PR/main full `unittest` suite on CPU with mocked models and no weights |
 
 `src/skisense/__init__.py` exports `process_video`, `process_image`, `analyze_ski_pose` and `COLORS`, each resolved on first attribute access (PEP 562 `__getattr__`). Its `__version__` is `1.0.0` and is **not** a versioned scoring contract.
 
-**Compatibility:** previously the package eagerly re-exported `main`, the function alias of `process_video`, which shadowed the `src.skisense.main` submodule. The attribute `src.skisense.main` now always means the **submodule**. The function alias remains available as `src.skisense.main.main`, and `process_video` is unchanged. No repository code used the old package-level alias. `.claude/CLAUDE.md` imports the root [AGENTS.md](../../AGENTS.md).
+**Compatibility:** previously the package eagerly re-exported `main`, the function alias of `process_video`, which shadowed the `src.skisense.main` submodule. The attribute `src.skisense.main` now always means the **submodule**: accessing it on the package imports the submodule lazily, even when no public name was touched first, and `main` is not listed in `__all__`. The function alias remains available as `src.skisense.main.main`, and `process_video` is unchanged. No repository code used the old package-level alias. `.claude/CLAUDE.md` imports the root [AGENTS.md](../../AGENTS.md).
 
 ## 6. Data and coordinate boundaries
 

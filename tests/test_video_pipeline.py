@@ -5,17 +5,10 @@ Specification: docs/spec/video-processing.md §1 and §4 (observed behaviour).
 Contracts: VID-01
 """
 import unittest
-from unittest.mock import MagicMock
 
-from src.skisense.pose_topology import COCO_17
-from tests.fakes import FakeBackend, PipelineHarness, video_module
+from tests.fakes import FakeBackend, FakeTracker, PipelineHarness, coco_pose, video_module
 
 TARGET = (20, 8, 16, 32)
-
-
-class _Landmark:
-    def __init__(self, x, y, visibility=1.0):
-        self.x, self.y, self.visibility = x, y, visibility
 
 
 class _Track:
@@ -30,11 +23,7 @@ class _Track:
 
 
 def _pose(frame, bbox):
-    landmarks = [_Landmark(0.5, 0.1 + 0.05 * i) for i in range(COCO_17.num_landmarks)]
-    entry = {"landmarks": landmarks, "bbox": tuple(bbox),
-             "detection_bbox": tuple(bbox), "topology": COCO_17}
-    analysis = {"angles": {}, "evaluations": {}, "score": 60}
-    return entry, analysis
+    return coco_pose(bbox, {"angles": {}, "evaluations": {}, "score": 60})
 
 
 class NormalVideoSmokeTest(unittest.TestCase):
@@ -42,22 +31,24 @@ class NormalVideoSmokeTest(unittest.TestCase):
     def test_tracked_target_is_scored_and_the_video_is_written(self):
         harness = PipelineHarness()
         self.addCleanup(harness.cleanup)
-        (harness.input_dir / "clip.mp4").write_bytes(b"source")
+        harness.write_stub_video("clip.mp4")
         backend = FakeBackend(estimate=_pose)
-        tracker = MagicMock()
-        tracker.update_tracks.return_value = [_Track()]
+        tracker = FakeTracker([_Track()])
         panels = []
 
         with harness.video(
             backend, frame_count=4, detections=[TARGET], zoom=True,
-            create_deepsort_tracker=MagicMock(return_value=tracker),
+            create_deepsort_tracker=lambda _device: tracker,
             draw_info_panel=lambda _frame, analysis: panels.append(analysis),
         ):
             video_module.process_video(video_file="clip.mp4", target_mode="largest")
 
         self.assertEqual(backend.estimate_calls, [TARGET] * 4)
+        self.assertEqual(tracker.update_calls, 4)
         self.assertEqual([a["score"] for a in panels], [60] * 4)
         self.assertTrue(backend.closed)
+        self.assertEqual(len(harness.captures), 1)
+        self.assertTrue(harness.captures[0].released)
         runs = harness.run_dirs()
         self.assertEqual(len(runs), 1)
         annotated = runs[0] / "video_pose.mp4"

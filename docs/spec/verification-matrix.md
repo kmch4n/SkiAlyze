@@ -1,7 +1,7 @@
 # Specification-to-code-to-evidence matrix
 
 **Status:** Source-inspection baseline at `main@f95d68c` (2026-11-20).
-**Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured static workflow (not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect.
+**Evidence vocabulary:** `Code` = supported by reading implementation; `Unit` = named test exists but has **not been executed in this documentation review**; `CI` = configured CI workflow, either the static checks or the CPU unit-test suite (configuration alone is not proof of a successful current run); `Model` = actual model/hardware evidence (not established here); `Gap` = missing requirement or known defect.
 
 This document maps important behavioral claims to ownership, existing evidence and remaining acceptance work; it **does not assert that all tests passed**. The named test suite is `unittest`. CI runs a stdlib-only static job (compilation and `test_docs_links.py`) and a CPU unit-test job that installs the runtime dependencies and runs the whole suite without model weights or a GPU ([#28](https://github.com/kmch4n/SkiSense/issues/28)).
 
@@ -13,7 +13,7 @@ This document maps important behavioral claims to ownership, existing evidence a
 | CLI-02 | `--high` currently logs only, no interpolation | `run.py`, `main.py` | Code; known deviation | [#4](https://github.com/kmch4n/SkiSense/issues/4) |
 | CFG-01 | Config rooted at source path; env type validation/default fallback | `config.py` | Code | Test parsing, invalid values and external CWD |
 | DEV-01 | Auto MPS > CUDA > CPU; SAM3D requires CUDA | `main.py`, `sam3d_backend.py` | Code; no GPU evidence | Device-specific integration |
-| VID-01 | Normal video: YOLOv8x → per-bbox pose → target match → overlay | `main.py` | Code; no orchestrator tests | [#15](https://github.com/kmch4n/SkiSense/issues/15), integration |
+| VID-01 | Normal video: YOLOv8x → per-bbox pose → target match → overlay | `main.py` | Code; Unit: `tests/test_video_pipeline.py` (mocked smoke) | [#15](https://github.com/kmch4n/SkiSense/issues/15), integration |
 | VID-02 | Longest track chosen by frames seen, mean area and center distance | `main.py` | Code | Mock pre-scan/tracker tests |
 | VID-03 | Fast YOLO pose does full-frame inference; longest/zoom pre-scan remains | `main.py`, `yolo11_backend.py` | Code | [#9](https://github.com/kmch4n/SkiSense/issues/9) |
 | VID-04 | Fast SAM3D has no configured detector; full-frame fallback not reliable for multiple people | `sam3d_backend.py`, `main.py` | Code; upstream-dependent behavior unverified locally | [#16](https://github.com/kmch4n/SkiSense/issues/16) |
@@ -56,11 +56,12 @@ Existing IDs and Issue links above remain active. Resolve OUT-01, VID-01 / #15 a
 python -m compileall -q run.py compare.py src tests
 python -m unittest discover -s tests -p 'test_docs_links.py' -v
 
-# Broader local unit suite; requires project ML dependencies:
+# Current GitHub Actions CPU unit-tests job (also the broader local suite);
+# requires project ML dependencies but no model weights or GPU:
 python -m unittest discover -s tests -v
 ```
 
-The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, plus relative Markdown links. They **do not** exercise real video orchestration, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
+The current tests cover backend factory selection and mock YOLO checkpoint construction, target matching in a YOLO ROI, comparison frame index/target selection, serialization and draw behavior, RTMW3D association, lazy package imports, mocked orchestration of the still-image flow and a normal-video smoke run through `tests/fakes.py`, plus relative Markdown links. They **do not** exercise real-model orchestration runs, the full scoring boundary matrix, zoom timeouts or real model accuracy. No full suite, CUDA model run, media-generation smoke test or expert-judged footage validation was executed while authoring this baseline.
 
 ## Traceability maintenance
 

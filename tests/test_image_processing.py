@@ -8,16 +8,13 @@ import unittest
 
 import numpy as np
 
-from src.skisense.pose_topology import COCO_17
-from tests.fakes import FakeBackend, PipelineHarness, image_module
+from tests.fakes import FakeBackend, PipelineHarness, coco_pose, image_module
 
 SMALL = (10, 10, 20, 40)
 LARGE = (80, 20, 50, 90)
-
-
-class _Landmark:
-    def __init__(self, x, y, visibility=1.0):
-        self.x, self.y, self.visibility = x, y, visibility
+# Top-left info-panel area for a 160x120 image (draw_info_panel scales by
+# width / 1280); it lies outside LARGE, so only the panel can darken it.
+PANEL = (slice(2, 30), slice(2, 34))
 
 
 def _analysis():
@@ -31,10 +28,7 @@ def _analysis():
 
 
 def _pose_for(frame, bbox):
-    landmarks = [_Landmark(0.5, 0.05 + 0.05 * i) for i in range(COCO_17.num_landmarks)]
-    entry = {"landmarks": landmarks, "bbox": tuple(bbox),
-             "detection_bbox": tuple(bbox), "topology": COCO_17}
-    return entry, _analysis()
+    return coco_pose(bbox, _analysis())
 
 
 class ProcessImageTest(unittest.TestCase):
@@ -51,7 +45,9 @@ class ProcessImageTest(unittest.TestCase):
         return self.harness.run_dirs()
 
     def _output(self, run_dir):
-        return image_module.cv2.imread(str(run_dir / "image_pose.jpg"))
+        output = image_module.cv2.imread(str(run_dir / "image_pose.jpg"))
+        self.assertIsNotNone(output, "image_pose.jpg expected")
+        return output
 
     def test_largest_person_is_analyzed_and_annotated(self):
         backend = FakeBackend(estimate=_pose_for)
@@ -59,9 +55,12 @@ class ProcessImageTest(unittest.TestCase):
         self.assertEqual(backend.estimate_calls, [LARGE])
         self.assertEqual(len(runs), 1)
         self.assertTrue((runs[0] / "image.jpg").is_file())
-        output = self._output(runs[0])
-        self.assertIsNotNone(output)
-        self.assertGreater(np.abs(output.astype(int) - self.source).max(), 50)
+        output = self._output(runs[0]).astype(int)
+        x, y, w, h = LARGE
+        interior = output[y + 3:y + h - 3, x + 3:x + w - 3]
+        red_excess = interior[..., 2] - np.maximum(interior[..., 0], interior[..., 1])
+        self.assertGreater(red_excess.max(), 100, "red joint markers expected inside the bbox")
+        self.assertLess(output[PANEL].mean(), 80, "darkened info panel expected")
         self.assertTrue(backend.closed)
 
     def test_no_person_keeps_the_frame_without_pose(self):
@@ -75,11 +74,13 @@ class ProcessImageTest(unittest.TestCase):
         backend = FakeBackend()
         runs = self._run(backend, [LARGE])
         self.assertEqual(backend.estimate_calls, [LARGE])
-        output = self._output(runs[0])
+        output = self._output(runs[0]).astype(int)
         x, y, w, _h = LARGE
-        top_edge = output[y, x + 5:x + w - 5].astype(int)
-        self.assertGreater(top_edge[:, 0].mean(), 200, "blue detector bbox expected")
-        self.assertLess(np.abs(output[60, 40].astype(int) - 128).max(), 10)
+        top_band = output[y - 1:y + 2, x + 5:x + w - 5]
+        blue_excess = (top_band[..., 0] - top_band[..., 2]).max(axis=0)
+        self.assertGreater(blue_excess.mean(), 150, "blue detector bbox expected")
+        self.assertLess(np.abs(output[60, 40] - 128).max(), 10)
+        self.assertGreater(output[PANEL].mean(), 110, "no info panel without a pose")
 
     def test_missing_or_corrupt_input_returns_before_any_output(self):
         (self.harness.input_dir / "broken.jpg").write_bytes(b"not an image")
