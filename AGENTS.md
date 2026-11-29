@@ -243,6 +243,10 @@ See `.env.example` for the full surface. Important settings:
   knee / ankle (default `0.3`). Same `sam3d` caveat.
 - `SKISENSE_ROI_PADDING`: ROI bbox expansion ratio before pose
   estimation (default `0.3`).
+- `SKISENSE_TARGET_COAST_FRAMES`: frames a lost (coasting) Deep SORT
+  track stays usable before sticky `largest` switches to a visible person
+  (default `5`, `0` means matched frames only); also limits predicted
+  frames in the `longest` plan.
 - `SKISENSE_LONGEST_MIN_HEIGHT_RATIO`: minimum median bbox height of a
   `longest` candidate as a fraction of the frame height (default `0.05`,
   `0` disables); tracks below it are excluded from the pre-scan choice.

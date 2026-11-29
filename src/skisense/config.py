@@ -103,6 +103,7 @@ DEEPSORT_MAX_AGE = _get_int('SKISENSE_DEEPSORT_MAX_AGE', 30, min_val=1)         
 DEEPSORT_N_INIT = _get_int('SKISENSE_DEEPSORT_N_INIT', 1, min_val=1)           # Frames required to confirm new track
 TARGET_SELECTION_MODE = _get_str('SKISENSE_TARGET_SELECTION_MODE', 'longest',
                                   valid_options=['longest', 'largest'])  # "longest" | "largest"
+TARGET_COAST_FRAMES = _get_int('SKISENSE_TARGET_COAST_FRAMES', 5, min_val=0)  # Frames a coasting Deep SORT track stays usable as a target (#37)
 LONGEST_MIN_HEIGHT_RATIO = _get_float('SKISENSE_LONGEST_MIN_HEIGHT_RATIO', 0.05, min_val=0.0, max_val=1.0)  # Min median bbox height of a `longest` candidate / frame height (#36)
 POSE_VISIBILITY_THRESHOLD = _get_float('SKISENSE_POSE_VISIBILITY_THRESHOLD', 0.5, min_val=0.0, max_val=1.0)  # Minimum landmark visibility for upper-body joints
 POSE_VISIBILITY_THRESHOLD_LEGS = _get_float('SKISENSE_POSE_VISIBILITY_THRESHOLD_LEGS', 0.3, min_val=0.0, max_val=1.0)  # Looser threshold for leg joints (often occluded in ski poses)

@@ -53,7 +53,7 @@ class ZoomTracker:
 
         # Track selection state for the legacy ``process_frame`` path. The
         # main pipeline owns its own selector independently of zoom (#15).
-        self._target_selector = StickyLargestTargetSelector()
+        self._target_selector = StickyLargestTargetSelector(frame_width, frame_height)
 
         # Detection timeout settings
         self.detection_timeout = 30  # Frames (~1 second at 30fps)
