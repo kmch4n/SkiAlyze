@@ -283,7 +283,6 @@ The current as-is behavior and pending validation are described in
 `docs/spec/verification-matrix.md`.
 
 - `--high` only logs intent; interpolation is not implemented ([#4](https://github.com/kmch4n/SkiSense/issues/4)).
-- Raw shoulder tilt may wrap to ~180° and be misgraded ([#12](https://github.com/kmch4n/SkiSense/issues/12)).
 - Normal video with zoom disabled omits target bbox/skeleton and changes selection ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 - `--fast --pose-backend sam3d` has no internal person detector and uses an upstream whole-image fallback ([#16](https://github.com/kmch4n/SkiSense/issues/16)).
 - Video output does not verify `VideoWriter.isOpened()` ([#17](https://github.com/kmch4n/SkiSense/issues/17)).
