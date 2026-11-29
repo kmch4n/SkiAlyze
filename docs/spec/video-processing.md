@@ -6,9 +6,11 @@
 
 1. Resolve default input name `video.mp4`, then target mode from config (default `longest`); invalid programmatic target modes raise `ValueError`.
 2. Resolve CPU/MPS/CUDA preference; CUDA enables `torch.backends.cudnn.benchmark`.
-3. Construct the chosen pose backend **before opening/validating input**. Backend initialization may load/download weights and can fail for inaccessible SAM3D dependencies or non-CUDA device.
-4. Open `input/<video_file>` via OpenCV. An unopened capture is logged and the function returns after closing the pose backend.
-5. Read FPS, width, height and total frame count. Check FPS > 0, width > 0, height > 0; failure logs and returns. Total frame count is **not required positive**; FPS is not explicitly checked for finiteness.
+3. **Accepted ([#24](https://github.com/kmch4n/SkiSense/issues/24)):** validate the input **before** constructing the pose backend. Check that `input/<video_file>` exists, open it with OpenCV, and read FPS, width, height and total frame count. FPS must be finite and > 0, and width and height must be > 0. Any failure raises `InputError` without loading a model ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Total frame count is **not required positive**.
+4. Construct the chosen pose backend. Backend initialization may load/download weights and can fail for inaccessible SAM3D dependencies or a non-CUDA device. In fast mode, a backend without `estimate_full_frame` raises `UnsupportedModeError` here, before any output exists.
+5. From here on, the capture, the writer, the backend and GUI windows are released in `finally` on every path (§3.2).
+
+   **Observed before #24:** the backend was constructed before the input was opened, failures returned with exit status 0, and FPS was not checked for finiteness.
 6. Create `output/YYYYMMDD_HHMMSS/` and construct a `mp4v` `VideoWriter` for the original FPS and dimensions. **Accepted ([#17](https://github.com/kmch4n/SkiSense/issues/17)):** check `isOpened()` immediately, **before** copying the input and before any pre-scan or inference. If the writer did not open, follow the writer-failure contract in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract). Otherwise copy the input to `video.mp4`.
 7. When enabled, construct a `ZoomTracker`; configure YOLO device/precision and load a person detector only when needed.
 8. When `target_mode=longest`, perform a full-video target-selection pre-scan **regardless of zoom state** (§3.1). If it finds no confirmed tracks, switch the active mode to `largest`.
@@ -81,7 +83,7 @@ YOLO26/YOLO11 pose models can detect people during full-frame inference. **SAM3D
 
 ## 6. Exit, best shot and lifecycle
 
-On loop termination or GUI interruption, save `best_shot.jpg` only if a best frame exists **and `best_score > 0`**. The first frame attaining the maximum wins (strict `>` comparison). The file is rendered/cropped exactly as the output video frame, not a clean source frame. Release capture, writer and pose backend; destroy OpenCV windows if GUI enabled. Beyond the writer-open and non-empty-file checks of [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract), there is no MP4 validation, no measured inference quality criterion, no per-frame CSV/JSON score history and no transactional cleanup on unexpected exceptions.
+On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the capture, writer and pose backend and destroy OpenCV windows (if the GUI is enabled), all in `finally`. Then save `best_shot.jpg` only if a best frame exists **and `best_score > 0`**; a failed write raises `OutputError`. The first frame attaining the maximum wins (strict `>` comparison). The file is rendered/cropped exactly as the output video frame, not a clean source frame. An interrupted run then raises `ProcessingInterrupted` (exit 130). An unexpected exception keeps the partial outputs, logs `Error:` and is re-raised ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Beyond the writer-open and non-empty-file checks of [§3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract), there is no MP4 validation, no measured inference quality criterion and no per-frame CSV/JSON score history.
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 

@@ -56,14 +56,15 @@ class FakeCapture:
     """``cv2.VideoCapture`` replacement yielding ``frame_count`` black frames."""
 
     def __init__(self, frame_count: int, width: int = 64, height: int = 48,
-                 fps: float = 10.0):
+                 fps: float = 10.0, opened: bool = True):
         self.width, self.height, self.fps = width, height, fps
         self._frames = [np.zeros((height, width, 3), np.uint8) for _ in range(frame_count)]
         self._count = frame_count
+        self._opened = opened
         self.released = False
 
     def isOpened(self) -> bool:
-        return True
+        return self._opened
 
     def get(self, prop):
         cv2 = video_module.cv2
@@ -142,8 +143,9 @@ class PipelineHarness:
                            return_value=list(detections)))
 
     def _new_capture(self, frame_count: int, width: int, height: int,
-                     fps: float) -> FakeCapture:
-        capture = FakeCapture(frame_count, width=width, height=height, fps=fps)
+                     fps: float, opened: bool = True) -> FakeCapture:
+        capture = FakeCapture(frame_count, width=width, height=height, fps=fps,
+                              opened=opened)
         self.captures.append(capture)
         return capture
 
@@ -151,6 +153,7 @@ class PipelineHarness:
     def video(self, backend: FakeBackend, frame_count: int = 3,
               detections: Sequence[BBox] = (), zoom: bool = False,
               width: int = 64, height: int = 48, fps: float = 10.0,
+              capture_opened: bool = True,
               **overrides: Any) -> Iterator[ExitStack]:
         """Patch ``src.skisense.main`` for one ``process_video`` call.
 
@@ -174,7 +177,8 @@ class PipelineHarness:
             enter(patch.object(video_module, "SHOW_GUI", False))
             enter(patch.object(
                 video_module.cv2, "VideoCapture",
-                side_effect=lambda _path: self._new_capture(frame_count, width, height, fps),
+                side_effect=lambda _path: self._new_capture(
+                    frame_count, width, height, fps, capture_opened),
             ))
             for name, value in attributes.items():
                 enter(patch.object(video_module, name, value))

@@ -1,6 +1,6 @@
 # Input/output and failure semantics
 
-**Status:** Observed as-is; several error-handling defects are tracked separately. **Code:** `main.py`, `image_processor.py`, `pose_comparison.py`, backend constructors and `config.py`.
+**Status:** Observed as-is, except where a section or row is marked Accepted (§3.1 writer checks, §3.2 run outcomes). **Code:** `main.py`, `image_processor.py`, `pose_comparison.py`, backend constructors and `config.py`.
 
 ## 1. File-system contract
 
@@ -30,20 +30,21 @@ Still-image mode writes an annotation image even when no person was detected, in
 | Unsupported `run.py` flag combination | `argparse.parser.error` | Explicit CLI error, exit 2 |
 | Invalid programmatic target mode | Raises `ValueError` | No structured error/result type |
 | Unavailable SAM3D CUDA, weights or source | Raises during backend construction/import | No fallback to YOLO backend |
-| Missing/unopenable video | Timestamped error and early return, backend closed | Program can exit successfully at process level |
-| FPS <= 0, width <= 0, height <= 0 | Logs invalid metadata and returns, closes capture/backend | Does not verify FPS is finite; no nonzero exit |
+| Missing/unopenable video | **Accepted (§3.2):** `InputError` before backend construction; exit 1 | — |
+| FPS not finite or <= 0, width <= 0, height <= 0 | **Accepted (§3.2):** `InputError` before backend construction; capture released; exit 1 | — |
 | Nonpositive `CAP_PROP_FRAME_COUNT` | Not rejected solely for frame count | Progress/selection behavior may be incomplete |
 | Failed `cv2.VideoWriter` initialization | **Accepted:** detected before the input copy and before inference; raises `VideoOutputError`; `run.py` exits 1 (§3.1, [#17](https://github.com/kmch4n/SkiSense/issues/17)) | — |
 | No frame decoded, or annotated file missing/empty after `release()` | **Accepted:** raises `VideoOutputError` after resources are released; no completion message (§3.1) | Per-frame `write` return values are not available from OpenCV; truncation inside a non-empty file is not detected |
-| Invalid image file / decode failure | Logs then returns after backend initialization | Backend is **not closed** on this early path |
-| Failed `cv2.imwrite` (still or best shot) | Return boolean not checked | Silent missing JPEG possible |
-| `shutil.copy2` fails | Exception can propagate; since §3.1 the copy runs after the writer opens, so the open writer, capture and backend are not released | Partial output, cleanup not guaranteed ([#24](https://github.com/kmch4n/SkiSense/issues/24)) |
-| Fast mode with a backend lacking `estimate_full_frame` | Logs an error and returns after the writer opened and the input was copied; exit status 0 | Leaves `video.mp4` and an empty annotated file ([#24](https://github.com/kmch4n/SkiSense/issues/24)) |
+| Missing image / decode failure | **Accepted (§3.2):** `InputError` before backend construction; exit 1 | — |
+| Failed `cv2.imwrite` (still or best shot) | **Accepted (§3.2):** `OutputError` after cleanup; exit 1 | — |
+| `shutil.copy2` fails | **Accepted (§3.2):** `OutputError`; writer, capture and backend released; exit 1 | Partial output kept |
+| Fast mode with a backend lacking `estimate_full_frame` | **Accepted (§3.2):** `UnsupportedModeError` right after backend construction, before any output; exit 1 | — |
 | No detected person in image | Writes unannotated image | Expected fallback, no score |
 | Pose estimate unavailable in video | No current info panel for that frame; target bbox may still zoom | Best-shot uses only successful analyses |
 | Target lost in zoom | Last valid zoom held for 1–29 missing frames; reset at 30 | No explicit lost-target warning |
 | Comparison model unavailable | Per-model `error` entries, others continue | Partial result is expected |
-| Unexpected inference/rendering exception | Usually propagates; no general video/image `try/finally` around frame loop | Possible unreleased handles and partial files |
+| Unexpected inference/rendering exception | **Accepted (§3.2):** resources released in `finally`; `Error:` logged; original exception re-raised; exit 1 | Partial files kept and reported |
+| GUI `q` or Ctrl+C during the frame loop | **Accepted (§3.2):** outputs so far finalized; `ProcessingInterrupted`; exit 130 | Output covers only the frames processed |
 
 ### 3.1 Annotated video writer contract
 
@@ -55,19 +56,53 @@ Still-image mode writes an annotation image even when no person was detected, in
    - removes the run's output directory if it is empty (it is never removed while it holds files; if removal fails, it logs a warning and still raises the writer error);
    - raises `VideoOutputError` (a `RuntimeError` subclass exported from `skisense.main`).
 2. **Completion check.** After the loop, and after releasing the capture, writer and backend, the run is successful only if at least one frame was written **and** the annotated file exists with a nonzero size. Otherwise it logs `Error:` and raises `VideoOutputError`. The source copy and any best shot already written are kept. The completion message `処理が完了しました` is logged **only** on success.
-3. **CLI.** `run.py` catches `VideoOutputError` and exits with status **1** without a traceback (the cause is already logged). Other early returns keep their observed exit status 0 until [#24](https://github.com/kmch4n/SkiSense/issues/24) defines the general failure taxonomy.
-4. **Non-goals.** Exception-safe cleanup of the frame loop, `imwrite` checks, interrupt reporting and validating input before backend construction remain in #24. Readability of the MP4 by other players is not verified.
+3. **CLI.** `run.py` exits with status **1** without a traceback (the cause is already logged). The general taxonomy is §3.2 ([#24](https://github.com/kmch4n/SkiSense/issues/24)).
+4. **Non-goals.** Readability of the MP4 by other players is not verified. Cleanup, `imwrite` checks, interrupts and input validation are specified in §3.2.
 
 Acceptance tests (CPU, mocked capture and backend; `tests/test_video_output.py`): writer-open failure (fast path, and normal `longest` with zoom, before the detector load and the pre-scan), a failing directory cleanup, success with a real `mp4v` writer into a temporary directory, zero decoded frames, and a writer that opens but leaves no file.
 
-An early return inside `process_video` or `process_image` does **not** use `sys.exit(nonzero)`, except for `VideoOutputError` (§3.1). Do not rely on shell exit status to confirm output success. The video pipeline does not perform atomic output moves, deep integrity validation (beyond the nonempty-file check in §3.1), retry, checksum, or rollback.
+### 3.2 Run outcome, exceptions and exit codes
+
+**Status:** Accepted ([#24](https://github.com/kmch4n/SkiSense/issues/24)). It applies to `process_video` (normal and fast, every backend, zoom on/off, both target modes) and `process_image`. Owner decisions: an interrupted run exits **130**, and partial outputs of a failed run are **kept** and the failure is reported explicitly.
+
+Exceptions live in `src/skisense/errors.py`. Each class carries the `exit_code` that `run.py` uses:
+
+| Class | Meaning | `exit_code` |
+| --- | --- | --- |
+| `SkiSenseError(RuntimeError)` | Base class for expected, reported failures | 1 |
+| `InputError` | The input file is missing, cannot be opened or decoded, or has invalid metadata (FPS not finite or ≤ 0, width or height ≤ 0) | 1 |
+| `UnsupportedModeError` | The selected backend cannot run the requested mode (for example `--fast` without `estimate_full_frame`) | 1 |
+| `OutputError` | An expected output could not be written: the input copy, the annotated image, `best_shot.jpg` | 1 |
+| `VideoOutputError(OutputError)` | The annotated video could not be produced (§3.1); also importable from `skisense.main` | 1 |
+| `ProcessingInterrupted` | The user stopped a video run (GUI `q` or Ctrl+C) | 130 |
+
+| Outcome | When | Outputs | Log | Result |
+| --- | --- | --- | --- | --- |
+| Completed | All frames processed and all expected outputs verified | Complete | `出力先` and `処理が完了しました` | Returns normally; exit 0 |
+| Invalid input | Detected **before** the pose backend is constructed; no model is loaded | None created | `Error:` with the path and reason | `InputError`; exit 1 |
+| Unsupported mode | Detected right after backend construction, before the output directory exists | None created | `Error:` | `UnsupportedModeError`; exit 1 |
+| Output failure | Writer open/finalize (§3.1), input copy, still image or best-shot `imwrite` returns `False` | Whatever was written is kept | `Error:` with the path | `OutputError` / `VideoOutputError`; exit 1 |
+| Interrupted | GUI `q`, or `KeyboardInterrupt` during the frame loop | Frames written so far are finalized; the best shot so far is written | `処理が中断されました` with the output directory and the frame count | `ProcessingInterrupted`; exit 130 |
+| Unexpected error | Any other exception during processing | Partial outputs are **kept** | `Error:` with the frame number and the output directory, then the original traceback | Original exception re-raised; exit 1 |
+
+Rules:
+1. **Validate before loading models.** Video checks that the file exists, the capture opens and the metadata is valid. Image checks that the file exists and decodes. Both happen before `get_backend`.
+2. **Release on every path.** After construction, the capture, the writer, the pose backend and any GUI windows are released in `finally`, exactly once, before any outcome is reported. That includes exceptions and interrupts.
+3. **Completion only on success.** `処理が完了しました` is logged only for the Completed outcome. An interrupted run never reports completion.
+4. **Interrupt finalization.** On interrupt the loop stops, the frames already written are finalized, and the best shot so far is written when its score is positive. A `KeyboardInterrupt` outside the frame loop (for example during model loading) propagates, and `run.py` maps it to exit 130.
+5. **CLI mapping.** `run.py` catches `SkiSenseError` and exits with its `exit_code`, without a traceback, because the cause is already logged. It maps a bare `KeyboardInterrupt` to 130. Other exceptions propagate with their traceback (exit 1). Argument errors keep argparse exit 2. Invalid **programmatic** `target_mode` still raises `ValueError`.
+6. **Non-goals.** Atomic output moves, unique output directories ([#27](https://github.com/kmch4n/SkiSense/issues/27)), deleting partial outputs, retries, and the comparison workflow (`compare.py`) are out of scope.
+
+Acceptance tests (CPU, `tests/fakes.py` harness; `tests/test_run_outcomes.py`): missing, unopenable and invalid-metadata video (including non-finite FPS) without backend construction; unsupported fast mode; input-copy failure; best-shot `imwrite` failure; an exception mid-loop (resources released, partial outputs kept, no completion log); GUI `q` and `KeyboardInterrupt` (finalized video, exit 130); missing and corrupt image without backend construction; still-image `imwrite` and copy failures; an exception during image estimation; and `run.py` exit codes for each outcome.
+
+Do not rely on the shell exit status for more than this table: the pipeline does not perform atomic output moves, deep integrity validation (beyond the non-empty-file check in §3.1), retry, checksum or rollback.
 
 ## 4. Resource and warning behavior
 
-`_logging.SuppressStderr` hides Python and OS-level stderr on selected heavy calls when `SKISENSE_DEBUG=false`, including native library output; warnings are globally filtered and Ultralytics logging lowered. This is a process-wide file-descriptor operation and not a thread-isolated log boundary. Debug mode disables this suppression. Errors are not converted to a common exception taxonomy.
+`_logging.SuppressStderr` hides Python and OS-level stderr on selected heavy calls when `SKISENSE_DEBUG=false`, including native library output; warnings are globally filtered and Ultralytics logging lowered. This is a process-wide file-descriptor operation and not a thread-isolated log boundary. Debug mode disables this suppression. Expected failures use the taxonomy in §3.2.
 
-The standard successful video path releases `cv2.VideoCapture`, `cv2.VideoWriter` and the pose backend; image closes the backend on its successful final path. YOLO backend drops its model reference; SAM3D clears CUDA cache on close. Comparison explicitly closes each backend in a `finally`. There is no comprehensive `try/finally` ensuring video and image cleanup for unexpected exceptions.
+Video and image release their capture, writer, pose backend and GUI windows in `finally` on every path (§3.2). The YOLO backend drops its model reference; SAM3D clears the CUDA cache on close. Comparison explicitly closes each backend in a `finally`. The `longest` pre-scan opens its own capture, which is released on normal completion only.
 
 ## 5. Required future contracts
 
-Writer-open and post-write checks are specified in §3.1 ([#17](https://github.com/kmch4n/SkiSense/issues/17)). Before implementing the remaining robust I/O ([#24](https://github.com/kmch4n/SkiSense/issues/24), [#27](https://github.com/kmch4n/SkiSense/issues/27)), specify: validation before costly inference, explicit nonzero exit/raised exceptions for the other failures, atomic/unique output directories, canonical source file naming, source metadata preservation, partial-output cleanup and deterministic no-person behavior. Add mock tests for invalid FPS, corrupt images, copy failures and interrupt handling.
+Writer checks are specified in §3.1 ([#17](https://github.com/kmch4n/SkiSense/issues/17)), and run outcomes and exit codes in §3.2 ([#24](https://github.com/kmch4n/SkiSense/issues/24)). Before implementing further robust I/O ([#27](https://github.com/kmch4n/SkiSense/issues/27)), specify atomic or unique output directories, canonical source-file naming, source metadata preservation and deterministic no-person behavior.

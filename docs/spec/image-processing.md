@@ -5,8 +5,8 @@
 ## 1. Input and initialization
 
 1. Default filename is `image.jpg`; resolve it under repository `input/`.
-2. Resolve device as for video, enable CUDA cuDNN benchmark when CUDA was selected, construct chosen backend and print device/backend banner.
-3. Only then check whether the image exists and whether `cv2.imread` decodes it. On either failure, log and **return**; backend cleanup is not called on these early returns.
+2. Resolve the device as for video and enable the CUDA cuDNN benchmark when CUDA was selected.
+3. **Accepted ([#24](https://github.com/kmch4n/SkiSense/issues/24)):** check that the image exists and that `cv2.imread` decodes it **before** constructing the backend. Either failure raises `InputError` (exit 1) without loading a model ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Then construct the chosen backend and print the device/backend banner. From here on the backend is closed in `finally`. *Observed before #24:* the backend was constructed first, and these failures returned with exit 0 without closing it.
 4. Create `output/YYYYMMDD_HHMMSS/`; copy the original input **verbatim** to `image.jpg`, regardless of its source extension.
 5. Load fixed YOLOv8x person detector and prepare its CUDA/MPS/CPU inference arguments.
 
@@ -24,9 +24,9 @@ Although `SKISENSE_ZOOM_ENABLED` is a video setting, still-image output does not
 
 ## 3. Output, errors and cleanup
 
-The code calls `cv2.imwrite(image_pose.jpg, output_frame, [cv2.IMWRITE_JPEG_QUALITY,95])`; it does **not check the returned success boolean**. The input image copy is named `image.jpg` even if the original is a PNG or WebP, so its extension may not identify its real format. A collision is possible when multiple runs create the same timestamped output folder in one second. Errors from copying, model loading or drawing are not caught into a structured result. The backend is closed on the normal final path only.
+The code calls `cv2.imwrite(image_pose.jpg, output_frame, [cv2.IMWRITE_JPEG_QUALITY,95])`. **Accepted (#24):** a `False` result, or a failed input copy, raises `OutputError` (exit 1). Other exceptions, for example during estimation, propagate after the backend is closed. The completion message is logged only on success. The input image copy is named `image.jpg` even if the original is a PNG or WebP, so its extension may not identify its real format. A collision is possible when multiple runs create the same timestamped output folder in one second ([#27](https://github.com/kmch4n/SkiSense/issues/27)).
 
-`process_image` returns no structured object or explicit exit status. There is no best-shot selection, image confidence file, exported joint-angle JSON or per-person output list. See [output-and-failure-semantics.md](output-and-failure-semantics.md).
+`process_image` returns no structured object; failures are reported through the §3.2 exceptions. There is no best-shot selection, image confidence file, exported joint-angle JSON or per-person output list. See [output-and-failure-semantics.md](output-and-failure-semantics.md).
 
 ## 4. Requirements for changes
 

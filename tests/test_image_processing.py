@@ -8,6 +8,7 @@ import unittest
 
 import numpy as np
 
+from src.skisense.errors import InputError
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, image_module
 
 SMALL = (10, 10, 20, 40)
@@ -82,13 +83,15 @@ class ProcessImageTest(unittest.TestCase):
         self.assertLess(np.abs(output[60, 40] - 128).max(), 10)
         self.assertGreater(output[PANEL].mean(), 110, "no info panel without a pose")
 
-    def test_missing_or_corrupt_input_returns_before_any_output(self):
+    def test_missing_or_corrupt_input_raises_before_any_output(self):
+        # Accepted in output-and-failure-semantics.md §3.2 (#24): InputError.
         (self.harness.input_dir / "broken.jpg").write_bytes(b"not an image")
         for name in ("missing.jpg", "broken.jpg"):
             with self.subTest(name=name):
                 backend = FakeBackend(estimate=_pose_for)
-                runs = self._run(backend, [LARGE], name=name, write=False)
-                self.assertEqual(runs, [])
+                with self.assertRaises(InputError):
+                    self._run(backend, [LARGE], name=name, write=False)
+                self.assertEqual(self.harness.run_dirs(), [])
                 self.assertEqual(backend.estimate_calls, [])
 
 
