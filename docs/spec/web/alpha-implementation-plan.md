@@ -15,7 +15,7 @@
 - `metrics`, `score` and `scoring_contract_id` are null; the Web pose-only engine never invokes scoring.
 - Supervisor alone writes SQLite and publishes files; worker uses a CUDA-safe spawned process.
 - API requests and responses must match [alpha-openapi.yaml](alpha-openapi.yaml), storage migration must match [alpha-schema.sql](alpha-schema.sql), and unknown JSON fields/nonfinite values fail.
-- The CLI remains compatible. Reconcile #15 before displaying selected-target geometry; #12 and #17 may merge independently but are not alpha scoring/export prerequisites.
+- The CLI remains compatible. Reuse the target/zoom decoupling from merged PR #33 and test the Web-specific no-target rule against the CLI's current `largest` fallback. Merged #29 and #31 cover CLI scoring and writer fixes; neither enables alpha scoring/export.
 - The implementation agent must not label tests or real footage unrun as Verified. Do not commit local clips, model weights or tokens.
 
 ## Review focus
@@ -63,9 +63,9 @@
 
 ## Task 5: Windows launcher and browser UI
 
-**Files:** Create `src/skisense/web/launcher.py`, `scripts/setup-web.ps1`, `scripts/stop-web.ps1`, `web/package.json`, `web/pnpm-lock.yaml`, `web/src/` views/components and `web/tests/alpha.spec.ts`; add a pinned Python Web dependency lock and a Windows quick-start section to both README language variants.
+**Files:** Create `src/skisense/web/launcher.py`, `src/skisense/web/control_pipe.py`, `scripts/setup-web.ps1`, `scripts/stop-web.ps1`, `web/package.json`, `web/pnpm-lock.yaml`, `web/src/` views/components and `web/tests/alpha.spec.ts`; add a pinned Python Web dependency lock and a Windows quick-start section to both README language variants.
 
-- [ ] Implement and test one source-based setup, Start/Stop shortcuts, free loopback pre-bind, visible startup errors, second launch, no runtime Node, offline launch and default workspace outside the repository/OneDrive.
+- [ ] Implement and test one source-based setup, Start/Stop shortcuts, free loopback pre-bind, visible startup errors, authenticated AF_PIPE reopen/stop control, current-user-only control-key ACL, second launch after session expiry, stop rejection while jobs are active, no runtime Node, offline launch and default workspace outside the repository/OneDrive.
 - [ ] Build Library, Import/Configure, Jobs and Review screens using `ja-JP` copy, keyboard/focus/contrast behavior from [review-workspace.md](review-workspace.md). Show target and multi-person warnings; never show numeric scoring.
 - [ ] Test import/progress/reload/cancel/review on synthetic fixtures. Exact frame selection must pause/hide video, load matching JPEG and record atomically, reject stale requests, render canonical-pixel geometry, and restore plain video on resume.
 - [ ] Run typecheck, unit, build, Playwright at 1440×900 and 1280×720, keyboard-only, 200% zoom and manual accessibility review.
@@ -75,6 +75,6 @@
 **Files:** Update `docs/spec/verification-matrix.md`, `docs/spec/web/delivery-and-verification.md`, README/operational guides, and add a dated evidence report under `docs/spec/web/evidence/` without private media.
 
 - [ ] Run the full existing `unittest` suite, docs links and compile checks, frontend checks, and Windows launch/security/restart tests; record commands and exact results.
-- [ ] Exercise one consented supported ski clip and the synthetic frame fixtures on the reference RTX 4060; record model/checkpoint digest, driver, FFmpeg build, browser, latency, RAM/VRAM, disk and known target mistakes. Test the repository's local sample metadata classes without publishing private content.
+- [ ] Exercise one consented supported ski clip and the synthetic frame fixtures on the reference RTX 4060; record model/checkpoint digest, driver, FFmpeg build, browser, latency, RAM/VRAM, disk and known target mistakes. Measure the WEB-ALPHA-06 p95 UI/seek/status targets under inference and cold/4K separately. Test the repository's local sample metadata classes without publishing private content.
 - [ ] Verify every WEB-ALPHA requirement against evidence and record unimplemented or failed cases. A green static check is insufficient for release.
 - [ ] Review the final PR against current main and concurrent Issue fixes; merge only after any spec conflict and regression is reconciled.

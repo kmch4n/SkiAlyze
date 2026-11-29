@@ -492,7 +492,7 @@ components:
   responses:
     BadRequest: { description: Malformed request., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     Unauthorized: { description: Missing or expired session., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
-    Forbidden: { description: Invalid Host, Origin, bootstrap token, or CSRF token., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Forbidden: { description: "Invalid Host, Origin, bootstrap token, or CSRF token.", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     NotFound: { description: Unknown or inaccessible resource., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     Conflict: { description: Idempotency or resource-state conflict., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     TooLarge: { description: Enforced upload size exceeded., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
@@ -706,6 +706,7 @@ components:
         - OUT_OF_MEMORY
         - STORAGE_FULL
         - WORKER_INTERRUPTED
+        - JOB_TIMEOUT
         - FRAME_UNAVAILABLE
         - INVALID_RANGE
         - INTERNAL_ERROR
@@ -791,7 +792,7 @@ components:
     RunManifest:
       type: object
       additionalProperties: false
-      required: [schema_version, run_id, asset_id, media_preparation_id, source_sha256, source_width, source_height, canonical_width, canonical_height, frame_count, duration_us, decode_policy_version, frame_map_sha256, frame_records_sha256, model_id, model_sha256, resolved_device, effective_request, selected_track_id, multiple_people_detected, analysis_capability, scoring_contract_id, scoring_unavailable_reason, source_code_revision, software_versions, created_at]
+      required: [schema_version, run_id, asset_id, media_preparation_id, source_sha256, source_width, source_height, canonical_width, canonical_height, frame_count, duration_us, decode_policy_version, frame_map_sha256, frame_records_sha256, frame_index_sha256, model_id, model_sha256, resolved_device, effective_request, selected_track_id, multiple_people_detected, analysis_capability, scoring_contract_id, scoring_unavailable_reason, source_code_revision, software_versions, created_at]
       properties:
         schema_version: { type: integer, const: 1 }
         run_id: { type: string, format: uuid }
@@ -807,6 +808,7 @@ components:
         decode_policy_version: { type: string, const: "1" }
         frame_map_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         frame_records_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        frame_index_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         model_id: { type: string, minLength: 1 }
         model_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         resolved_device: { type: string, enum: [cpu, cuda] }
@@ -829,6 +831,9 @@ components:
       type: object
       additionalProperties: false
       required: [joint_index, joint_name, x, y, visibility]
+      oneOf:
+        - properties: { x: { type: number }, y: { type: number } }
+        - properties: { x: { type: "null" }, y: { type: "null" } }
       properties:
         joint_index: { type: integer, minimum: 0, maximum: 16 }
         joint_name: { type: string, minLength: 1 }
@@ -838,7 +843,7 @@ components:
       description: >-
         x and y are both finite numbers or both null. The ordered 17 points
         use the COCO-17 names and indices in pose_topology.py. Coordinates are
-         canonical preparation pixels, not source, ROI or display pixels.
+        canonical preparation pixels, not source, ROI or display pixels.
     Bbox:
       type: array
       prefixItems:
@@ -848,7 +853,7 @@ components:
         - { type: number, exclusiveMinimum: 0 }
       minItems: 4
       maxItems: 4
-       description: Finite canonical-preparation-pixel x, y, width, height.
+      description: Finite canonical-preparation-pixel x, y, width, height.
     Target:
       type: object
       additionalProperties: false
@@ -885,12 +890,26 @@ components:
             - $ref: "#/components/schemas/Pose"
             - type: "null"
         crop_xywh:
-          anyOf:
-            - $ref: "#/components/schemas/Bbox"
-            - type: "null"
+          type: "null"
         analysis_capability: { type: string, const: pose_geometry_only }
         metrics: { type: "null" }
         score: { type: "null" }
+      allOf:
+        - if: { properties: { status: { const: pose_available } } }
+          then:
+            properties:
+              target: { $ref: "#/components/schemas/Target" }
+              pose: { $ref: "#/components/schemas/Pose" }
+        - if: { properties: { status: { const: pose_unavailable } } }
+          then:
+            properties:
+              target: { $ref: "#/components/schemas/Target" }
+              pose: { type: "null" }
+        - if: { properties: { status: { enum: [no_person, target_missing] } } }
+          then:
+            properties:
+              target: { type: "null" }
+              pose: { type: "null" }
       description: >-
         pose_available requires target and pose. pose_unavailable requires
         target and null pose. no_person and target_missing require both null.

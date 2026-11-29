@@ -49,7 +49,7 @@ The broader Web release contract families remain Proposed. The [Windows local al
 | WEB-U01–U05 | [Review workspace](web/review-workspace.md) | WEB-T04, T05, T08, T09 |
 | WEB-V01–V03 | [Delivery and verification](web/delivery-and-verification.md) | All applicable release gates; reference host and limits pending risk spikes |
 
-Existing IDs and Issue links above remain active. Resolve OUT-01 and VID-01 / #15 before affected Web behavior is enabled. The shoulder-tilt defect #12 is addressed by SCORE-02 (scoring revision 2). Score-validation work #19 remains distinct from UI correctness.
+Existing IDs and Issue links above remain active. Merged PRs #29, #31 and #33 address the CLI shoulder, writer and target/zoom defects with the evidence recorded above; they do not verify the accepted Web alpha policy, media mapping or pose-only path. Score-validation work #19 remains distinct from UI correctness.
 
 ## Existing test commands
 
