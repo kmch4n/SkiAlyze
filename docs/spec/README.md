@@ -17,7 +17,7 @@ These English documents are the authoritative **description of the current syste
 | [pose-backends-and-data-contracts.md](pose-backends-and-data-contracts.md) | Backend factories, ROI/full-frame inference, landmark and topology contracts |
 | [pose-scoring.md](pose-scoring.md) | Exact angle calculations, thresholds, missing data, score semantics |
 | [zoom-and-rendering.md](zoom-and-rendering.md) | Zoom state machine, transforms, overlays and UI rendering |
-| [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center contract and branch implementation evidence |
+| [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center contract and implementation evidence (merged in PR #44) |
 | [mobile-video-implementation-plan.md](mobile-video-implementation-plan.md) | Ordered tests, implementation record and remaining acceptance work |
 | [model-comparison.md](model-comparison.md) | Comparison CLI, sampling, artifact/JSON schema, interpretation |
 | [output-and-failure-semantics.md](output-and-failure-semantics.md) | Paths, generated artifacts, error paths and resource handling |
@@ -38,6 +38,8 @@ The owner selected a local Web interface as the next product direction on 2026-1
 | [web/review-workspace.md](web/review-workspace.md) | Ski-specific UI, accessibility, visual hierarchy and interactions |
 | [web/delivery-and-verification.md](web/delivery-and-verification.md) | Delivery stages, test IDs, risk spikes and release gates |
 | [web/alpha-implementation-contract.md](web/alpha-implementation-contract.md) | Accepted first Windows alpha behavior and limits |
+| [web/alpha-outsourcing-handoff.md](web/alpha-outsourcing-handoff.md) | Fixed scope, authority and acceptance package for the first external GUI implementation |
+| [web/alpha-ui-contract.md](web/alpha-ui-contract.md) | Exact first-alpha routes, controls, visual tokens, responsive layout and UI checks |
 | [web/alpha-openapi.yaml](web/alpha-openapi.yaml) | Exact alpha HTTP schema |
 | [web/alpha-schema.sql](web/alpha-schema.sql) | Exact alpha SQLite v1 schema |
 | [web/alpha-implementation-plan.md](web/alpha-implementation-plan.md) | Ordered coding tasks and acceptance checks for the implementation agent |

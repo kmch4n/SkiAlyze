@@ -1,6 +1,6 @@
 # Mobile Video and Centered Person Implementation Plan
 
-> **For agentic workers:** This plan was used for the CLI PoC under [change-protocol.md](change-protocol.md). Checked items have been implemented or verified on the feature branch; unchecked items remain acceptance or release work. See the [verification matrix](verification-matrix.md) for measured evidence.
+> **For agentic workers:** This plan was used for the CLI PoC under [change-protocol.md](change-protocol.md). Checked items have been implemented or verified on the feature branch, merged in PR #44; unchecked items remain acceptance or release work. See the [verification matrix](verification-matrix.md) for measured evidence.
 
 **Goal:** Add a 720×1280 CLI portrait video option and an independent strict selected-person centering option without changing default renders, target choice or scoring.
 
