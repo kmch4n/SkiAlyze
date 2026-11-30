@@ -58,3 +58,7 @@ With zoom disabled, normal and fast video render the selected target's bbox, ske
 ## 6. Acceptance considerations
 
 Any change to crop math must preserve testable correspondence between source pixels, padded ROI, output crop and panel position. Test targets at corners and boundaries, aspect-ratio extremes, scale=1 and scale=max, lost targets over 30 frames, partial bbox clipping, no pose, zoom on/off and frame dimensions. Define whether smooth motion, target switching and overlay persistence are required **before** coding. Never infer that `SKISENSE_ZOOM_SMOOTHING` works from its name.
+
+## 7. Optional portrait and strict-center renderer (accepted to-be)
+
+The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defines a new source-to-output transform with a 9:16 canvas and an independent strict-center policy. This branch implements it in `video_render.py`; the existing `ZoomTracker` path in §§1–6 still handles default source-size output. Its crop clamp cannot fulfill strict centering with an edge target or a changed output aspect ratio. The new renderer uses one transform for image pixels, box and landmarks, with explicit black padding when needed.

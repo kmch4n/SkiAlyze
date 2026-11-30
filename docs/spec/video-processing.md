@@ -113,6 +113,8 @@ On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the c
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 
+**Accepted and implemented on this branch:** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. The branch includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiSense/issues/37) from `main@72ed32a`; the source-size default path above remains the CLI baseline.
+
 ## 7. Mode-specific acceptance considerations
 
 Every future video behavior change must define behavior for normal vs fast, zoom on vs off, `longest` vs `largest`, no detector bboxes, zero pose results, disappearing target, multi-person collisions, target bbox/pose mismatch, invalid video metadata, missing weights and failed writer creation. Declare whether frame numbering, track identity, score history, GUI and best-shot tie handling change. Add mock/CPU tests first and retain separate real-footage acceptance criteria.

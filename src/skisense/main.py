@@ -28,6 +28,12 @@ from .errors import (
 from .pose_topology import MHR_BODY, PoseTopology
 from .target_selection import StickyLargestTargetSelector, usable_box
 from .zoom_tracker import ZoomTracker
+from .video_render import (
+    FrameTransform,
+    VideoRenderOptions,
+    VideoRenderer,
+    clip_bbox_to_source,
+)
 
 import inspect
 import math
@@ -364,9 +370,107 @@ def draw_target_overlay(frame, target_bbox, target_entry, zoom_info):
         )
 
 
-def draw_info_panel(frame, analysis):
+def draw_target_overlay_with_transform(
+    frame, target_bbox, target_entry, transform: FrameTransform,
+    source_width: int, source_height: int,
+):
+    """Draw the selected target with the image's source-to-output mapping."""
+    if target_entry is not None:
+        overlay_bbox = target_entry.get("detection_bbox", target_entry["bbox"])
+    else:
+        overlay_bbox = target_bbox
+    visible = clip_bbox_to_source(overlay_bbox, source_width, source_height)
+    if visible is not None:
+        x, y, box_w, box_h = visible
+        left, top = transform.map_point(x, y)
+        right, bottom = transform.map_point(x + box_w, y + box_h)
+        width, height = transform.output_width, transform.output_height
+        if right >= 0 and bottom >= 0 and left < width and top < height:
+            pt1 = (max(0, int(left)), max(0, int(top)))
+            pt2 = (min(width - 1, int(right)), min(height - 1, int(bottom)))
+            cv2.rectangle(frame, pt1, pt2, (255, 0, 0), 2)
+
+    if target_entry is None:
+        return
+    landmarks = target_entry["landmarks"]
+    bx, by, bw, bh = target_entry["bbox"]
+    topology = target_entry.get("topology", MHR_BODY)
+
+    def visible_point(index):
+        if index >= len(landmarks):
+            return None
+        landmark = landmarks[index]
+        threshold = (
+            POSE_VISIBILITY_THRESHOLD_LEGS if index in topology.leg_indices
+            else POSE_VISIBILITY_THRESHOLD
+        )
+        if landmark.visibility < threshold:
+            return None
+        sx = bx + landmark.x * bw
+        sy = by + landmark.y * bh
+        if not (0 <= sx < source_width and 0 <= sy < source_height):
+            return None
+        ox, oy = transform.map_point(sx, sy)
+        if not (0 <= ox < transform.output_width and 0 <= oy < transform.output_height):
+            return None
+        return int(ox), int(oy)
+
+    points = [visible_point(index) for index in range(len(landmarks))]
+    for start, end in topology.connections:
+        if start < len(points) and end < len(points):
+            if points[start] is not None and points[end] is not None:
+                cv2.line(frame, points[start], points[end], (0, 255, 0), 2)
+    for point in points:
+        if point is not None:
+            cv2.circle(frame, point, 3, (0, 0, 255), -1)
+
+
+def draw_portrait_info_panel(frame, analysis):
+    """Draw a compact, phone-legible panel across a portrait frame's top."""
+    if analysis is None:
+        return
+    angles = analysis["angles"]
+    evaluations = analysis["evaluations"]
+    score = analysis["score"]
+    panel = frame.copy()
+    cv2.rectangle(panel, (12, 12), (708, 216), (0, 0, 0), -1)
+    cv2.addWeighted(panel, 0.75, frame, 0.25, 0, frame)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+
+    def metric(label, key, fmt):
+        result = evaluations[key]
+        if result["status"] == "info" or result["label"] == "N/A":
+            return f"{label}: N/A"
+        return f"{label}: {angles[key]:{fmt}}"
+
+    cv2.putText(frame, "Pose Analysis", (24, 45), font, 1.0, (255, 255, 255), 2)
+    columns = ((24, "left"), (366, "right"))
+    for x, side in columns:
+        for y, name, label, fmt in (
+            (85, f"{side}_knee", f"{side[0].upper()} Knee", ".0f"),
+            (125, f"{side}_hip", f"{side[0].upper()} Hip", ".0f"),
+            (165, f"{side}_ankle", f"{side[0].upper()} Ankle", ".0f"),
+        ):
+            color = COLORS[evaluations[name]["status"]]
+            cv2.putText(frame, metric(label, name, fmt), (x, y),
+                        font, 0.85, color, 2)
+    shoulder = "shoulder_tilt"
+    cv2.putText(frame, metric("Shoulder", shoulder, ".1f"), (24, 202),
+                font, 0.85, COLORS[evaluations[shoulder]["status"]], 2)
+    score_color = (
+        COLORS["good"] if score >= 70 else
+        COLORS["warning"] if score >= 40 else COLORS["bad"]
+    )
+    cv2.putText(frame, f"Score: {score}/100", (366, 202),
+                font, 0.9, score_color, 2)
+
+
+def draw_info_panel(frame, analysis, portrait=False):
     """Draw pose analysis info panel on top-left of frame with adaptive scaling."""
     if analysis is None:
+        return
+    if portrait:
+        draw_portrait_info_panel(frame, analysis)
         return
 
     angles = analysis['angles']
@@ -726,6 +830,7 @@ def process_fast_frame(
     height: int,
     target_bbox: Optional[BBox] = None,
     require_target: bool = False,
+    video_renderer: Optional[VideoRenderer] = None,
 ):
     """Process one frame with full-frame pose inference only.
 
@@ -738,6 +843,27 @@ def process_fast_frame(
     current_analysis = primary[1] if primary is not None else None
 
     zoom_bbox = target_bbox
+    if video_renderer is not None:
+        if zoom_bbox is None and primary_entry is not None:
+            zoom_bbox = primary_entry.get("detection_bbox")
+        zoom_bbox = clip_bbox_to_source(zoom_bbox, width, height)
+        if zoom_bbox is None:
+            primary_entry = None
+            current_analysis = None
+        target_center = (
+            frame_center_from_entry(primary_entry)
+            if primary_entry is not None else None
+        )
+        transform = video_renderer.next_transform(zoom_bbox, target_center)
+        output_frame = transform.render(frame)
+        draw_target_overlay_with_transform(
+            output_frame, zoom_bbox, primary_entry, transform, width, height,
+        )
+        draw_info_panel(
+            output_frame, current_analysis,
+            portrait=video_renderer.options.format == "portrait",
+        )
+        return output_frame, current_analysis
     if zoom_tracker is not None:
         if zoom_bbox is None and primary_entry is not None:
             zoom_bbox = primary_entry.get("detection_bbox")
@@ -766,6 +892,7 @@ def process_normal_frame(
     width: int,
     height: int,
     target_bbox: Optional[BBox],
+    video_renderer: Optional[VideoRenderer] = None,
 ):
     """Render one normal-mode frame for an already selected target bbox.
 
@@ -777,6 +904,25 @@ def process_normal_frame(
     target_entry = target_result[0] if target_result is not None else None
     analysis = target_result[1] if target_result is not None else None
 
+    if video_renderer is not None:
+        target_bbox = clip_bbox_to_source(target_bbox, width, height)
+        if target_bbox is None:
+            target_entry = None
+            analysis = None
+        target_center = (
+            frame_center_from_entry(target_entry)
+            if target_entry is not None else None
+        )
+        transform = video_renderer.next_transform(target_bbox, target_center)
+        output_frame = transform.render(frame)
+        draw_target_overlay_with_transform(
+            output_frame, target_bbox, target_entry, transform, width, height,
+        )
+        draw_info_panel(
+            output_frame, analysis,
+            portrait=video_renderer.options.format == "portrait",
+        )
+        return output_frame, analysis
     if zoom_tracker is not None:
         target_center = (
             frame_center_from_entry(target_entry)
@@ -802,6 +948,8 @@ def process_video(
     fast_mode: bool = False,
     target_mode: Optional[str] = None,
     pose_backend_name: Optional[str] = None,
+    video_format: str = "source",
+    center_person: bool = False,
 ):
     """Main processing function for video input.
 
@@ -814,6 +962,8 @@ def process_video(
             Independent of zoom.
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
             ``SKISENSE_POSE_BACKEND`` when given.
+        video_format: "source" or "portrait" (720x1280 output).
+        center_person: Keep the selected visible bbox midpoint at canvas center.
     """
     if video_file is None:
         video_file = "video.mp4"
@@ -822,10 +972,20 @@ def process_video(
     target_mode = target_mode.lower().strip()
     if target_mode not in ("longest", "largest"):
         raise ValueError(f"Unsupported target_mode: {target_mode}")
+    render_options = VideoRenderOptions(
+        video_format, center_person, ZOOM_ENABLED,
+        ZOOM_TARGET_AREA_RATIO, ZOOM_MAX_SCALE,
+    )
 
     # Validate the input before loading any model (Issue #24).
     video_path = os.path.join(INPUT_DIR, video_file)
     cap, fps, width, height, total_frames = open_video_input(video_path)
+    video_renderer = (
+        VideoRenderer(render_options, width, height)
+        if video_format != "source" or center_person else None
+    )
+    output_width = video_renderer.output_width if video_renderer else width
+    output_height = video_renderer.output_height if video_renderer else height
 
     pose_backend = None
     out = None
@@ -892,17 +1052,21 @@ def process_video(
         os.makedirs(output_dir, exist_ok=True)
 
         output_video_name = "video_pose_fast.mp4" if fast_mode else "video_pose.mp4"
+        if video_format == "portrait":
+            output_video_name = output_video_name.replace(".mp4", "_portrait.mp4")
         output_video_path = os.path.join(output_dir, output_video_name)
         best_shot_path = os.path.join(output_dir, "best_shot.jpg")
         input_copy_path = os.path.join(output_dir, "video.mp4")
 
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(output_video_path, fourcc, fps, (width, height))
+        out = cv2.VideoWriter(
+            output_video_path, fourcc, fps, (output_width, output_height)
+        )
         if not out.isOpened():
             log_message(
                 "Error: could not open video writer "
                 f"(path={output_video_path}, codec=mp4v, fps={fps}, "
-                f"size={width}x{height}). Check that this OpenCV build supports "
+                f"size={output_width}x{output_height}). Check that this OpenCV build supports "
                 "mp4v and that the output directory is writable."
             )
             try:
@@ -920,7 +1084,7 @@ def process_video(
             raise OutputError(f"Could not copy the input video: {input_copy_path}") from exc
 
         zoom_tracker = None
-        if ZOOM_ENABLED:
+        if ZOOM_ENABLED and video_renderer is None:
             zoom_tracker = ZoomTracker(
                 frame_width=width,
                 frame_height=height,
@@ -971,6 +1135,10 @@ def process_video(
         latest_pose_analysis = None
 
         log_message("処理を開始します")
+        log_message(
+            f"Video render: format={video_format}, center_person={center_person}, "
+            f"size={output_width}x{output_height}, fps={fps:.3f}, audio=none"
+        )
         if high_precision:
             log_message("高精度モード: フレーム補間を使用（将来実装予定）")
         if fast_mode and active_target_mode == "longest":
@@ -1008,6 +1176,7 @@ def process_video(
                         height,
                         target_bbox,
                         require_target=planned,
+                        video_renderer=video_renderer,
                     )
                 else:
                     rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
@@ -1040,6 +1209,7 @@ def process_video(
                         width,
                         height,
                         target_bbox,
+                        video_renderer=video_renderer,
                     )
 
                 if latest_pose_analysis and latest_pose_analysis['score'] > best_score:

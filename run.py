@@ -13,6 +13,10 @@ Options:
                Select the pose engine, overriding SKISENSE_POSE_BACKEND.
                "yolo26" is the 2D default; "sam3d" adds 3D and ankle angles;
                "yolo11" reproduces the older 2D engine.
+    --video-format {source,portrait}
+               Write source-size or 720x1280 portrait annotated video.
+    --center-person
+               Keep the selected visible person centered; pad frame edges.
     --image    Process a single image instead of a video
 
 Examples:
@@ -21,6 +25,7 @@ Examples:
     python run.py --fast                   # Video: fast mode
     python run.py --target-mode largest    # Video: largest-person target
     python run.py --pose-backend sam3d     # Video: 3D pose engine
+    python run.py video.mp4 --video-format portrait --center-person
     python run.py my_ski_video.mp4         # Video: specific file
     python run.py skier.jpg --image        # Image: input/skier.jpg
 
@@ -72,6 +77,14 @@ if __name__ == "__main__":
         "--image", action="store_true",
         help="Process a single image instead of a video",
     )
+    parser.add_argument(
+        "--video-format", choices=["source", "portrait"], default=None,
+        help="Annotated video format: source dimensions or 720x1280 portrait (video only)",
+    )
+    parser.add_argument(
+        "--center-person", action="store_true",
+        help="Keep the selected visible person centered, padding at frame edges (video only)",
+    )
 
     args = parser.parse_args()
 
@@ -82,6 +95,10 @@ if __name__ == "__main__":
             parser.error("--image cannot be combined with --fast")
         if args.target_mode is not None:
             parser.error("--image cannot be combined with --target-mode")
+        if args.video_format is not None:
+            parser.error("--image cannot be combined with --video-format")
+        if args.center_person:
+            parser.error("--image cannot be combined with --center-person")
     elif args.high and args.fast:
         parser.error("--high cannot be combined with --fast")
 
@@ -99,6 +116,8 @@ if __name__ == "__main__":
                 fast_mode=args.fast,
                 target_mode=args.target_mode,
                 pose_backend_name=args.pose_backend,
+                video_format=args.video_format or "source",
+                center_person=args.center_person,
             )
     except SkiSenseError as exc:
         # The cause is already logged by the pipeline.
