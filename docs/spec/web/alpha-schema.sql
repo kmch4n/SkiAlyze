@@ -57,6 +57,8 @@ CREATE TABLE media_preparations (
     frame_count INTEGER NOT NULL CHECK (frame_count > 0),
     duration_us INTEGER NOT NULL CHECK (duration_us > 0),
     created_at TEXT NOT NULL,
+    -- Reuse within one asset only; equal source digests on distinct assets do
+    -- not share preparation directories or ownership.
     UNIQUE (asset_id, policy_version)
 );
 

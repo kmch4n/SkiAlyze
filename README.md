@@ -141,7 +141,7 @@ Key modules: `config.py`, `pose_topology.py`, `backends/`,
 
 ## Planned local Web interface
 
-The next product direction is a local-first browser-based skiing review workspace with the existing Python inference engine. The [Web product and engineering specifications](docs/spec/web/product.md) are under review; the Web interface is not implemented yet. The CLI instructions above remain the supported workflow.
+The next product direction is a local-first browser-based skiing review workspace with the existing Python inference engine. The [Windows alpha outsourcing handoff](docs/spec/web/alpha-outsourcing-handoff.md) fixes the first implementation scope and acceptance checks; the [broader Web product requirements](docs/spec/web/product.md) remain proposed beyond that slice. The Web interface is not implemented yet. The CLI instructions above remain the supported workflow.
 
 ## Engineering specifications and development process
 

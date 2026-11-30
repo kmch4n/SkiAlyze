@@ -1,6 +1,6 @@
 # Review workspace and visual design
 
-**Status: Proposed (to-be) for the broader release; first Windows alpha Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md).** This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
+**Status: Proposed (to-be) for the broader release; first Windows alpha Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md) and [exact alpha UI contract](alpha-ui-contract.md).** This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
 
 ## Design direction (WEB-U01)
 

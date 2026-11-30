@@ -24,6 +24,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/session/bootstrap:
     post:
       operationId: bootstrapSession
@@ -65,6 +66,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Session"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/session/logout:
     post:
       operationId: logoutSession
@@ -90,6 +92,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Capabilities"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/assets:
     post:
       operationId: importAsset
@@ -147,6 +150,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AssetPage"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
   /api/v1/assets/{asset_id}:
     parameters:
@@ -178,7 +182,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/AssetDetail"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
     delete:
       operationId: deleteInvalidAsset
       summary: Remove an unused or invalid imported video after confirmation
@@ -213,7 +219,11 @@ paths:
       description: >-
         The response is persisted before it is sent. Exact repeat of the same
         operation/key/body returns the same run and job, even after completion.
-        Different body with the same key is a conflict. No inference runs in
+        Different body with the same key is a conflict. Resolve replay before
+        counting queued jobs. One running analysis and at most three queued
+        analyses are allowed. A fourth new queued request returns 409 CONFLICT,
+        retryable=true, details.reason=QUEUE_FULL, without creating a run or job.
+        Admission and queue counting are transactional. No inference runs in
         the request handler.
       security:
         - sessionCookie: []
@@ -238,6 +248,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "507": { $ref: "#/components/responses/StorageFull" }
   /api/v1/analyses/{run_id}:
     parameters:
       - $ref: "#/components/parameters/RunId"
@@ -254,6 +265,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Analysis"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/analyses/{run_id}/frames:
     parameters:
@@ -288,6 +300,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/FrameWindow"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -329,6 +342,7 @@ paths:
                 type: string
                 format: binary
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -349,6 +363,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/JobPage"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
   /api/v1/jobs/{job_id}:
     parameters:
@@ -366,6 +381,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Job"
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/jobs/{job_id}/cancel:
     parameters:
@@ -399,8 +415,10 @@ paths:
       description: >-
         Require an active session and an artifact belonging to a completed
         preparation or asset. Resolve only registered paths under the managed
-        root; never accept a filesystem path. Support one byte range and 416
-        for an invalid/unsatisfiable range.
+        root; never accept a filesystem path. Accept one bytes=start-end,
+        bytes=start- or bytes=-suffix range; clamp an end beyond the file.
+        Reject malformed, reversed, zero-suffix, multiple and unsatisfiable
+        ranges with 416 INVALID_RANGE and Content-Range bytes */total-size.
       security:
         - sessionCookie: []
       parameters:
@@ -409,7 +427,7 @@ paths:
           required: false
           schema:
             type: string
-          description: A single RFC 9110 bytes range.
+          description: A single RFC 9110 bytes range; multiple ranges are rejected.
       responses:
         "200":
           description: Complete media.
@@ -434,7 +452,9 @@ paths:
             video/mp4:
               schema: { type: string, format: binary }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "416": { $ref: "#/components/responses/InvalidRange" }
 components:
   securitySchemes:
@@ -498,7 +518,16 @@ components:
     TooLarge: { description: Enforced upload size exceeded., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     UnsupportedMedia: { description: Media class is not supported., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     Unprocessable: { description: Invalid fields or corrupt media., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
-    InvalidRange: { description: Byte range is invalid or unsatisfiable., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    InvalidRange:
+      description: Byte range is invalid or unsatisfiable; code INVALID_RANGE.
+      headers:
+        Content-Range:
+          required: true
+          description: "bytes */<total-size>"
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     StorageFull: { description: Workspace storage is insufficient., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
   schemas:
     Health:
@@ -552,7 +581,7 @@ components:
     Capabilities:
       type: object
       additionalProperties: false
-      required: [api_version, backend, mode, target_mode, longest_min_height_ratio, devices, media_limits, accepted_media]
+      required: [api_version, backend, mode, target_mode, longest_min_height_ratio, devices, media_limits, accepted_media, workspace_path, model_id, model_files_present, model_files_reason]
       properties:
         api_version: { type: string, const: "1" }
         backend: { type: string, const: yolo26 }
@@ -576,10 +605,25 @@ components:
             MP4 with one H.264 AVC 8-bit yuv420p video stream, optional AAC
             audio, square pixels, SDR, no rotation, strictly increasing PTS,
             and successful full decode/browser playback checks.
+        workspace_path:
+          type: string
+          minLength: 1
+          description: Authenticated read-only display of the resolved local workspace path.
+        model_id: { type: string, minLength: 1 }
+        model_files_present:
+          type: boolean
+          description: Both detector and YOLO26 pose checkpoint files exist and are readable; model loading is not performed by this request.
+        model_files_reason:
+          type: [string, "null"]
+          enum: [missing_detector, missing_pose, unreadable_weights, null]
+          description: >-
+            Null exactly when model_files_present is true. Otherwise use the
+            first applicable reason in order missing_detector, missing_pose,
+            unreadable_weights. File checks do not initialize the models.
     Asset:
       type: object
       additionalProperties: false
-      required: [asset_id, display_name, original_filename, source_sha256, byte_length, width, height, duration_us, validation_state, invalid_reason, created_at]
+      required: [asset_id, display_name, original_filename, source_sha256, byte_length, width, height, duration_us, run_count, validation_state, invalid_reason, created_at]
       properties:
         asset_id: { type: string, format: uuid }
         display_name: { type: string, minLength: 1, maxLength: 255 }
@@ -588,7 +632,14 @@ components:
         byte_length: { type: integer, minimum: 1 }
         width: { type: integer, minimum: 1 }
         height: { type: integer, minimum: 1 }
-        duration_us: { type: integer, minimum: 1 }
+        duration_us:
+          type: integer
+          minimum: 1
+          description: Ceil of the maximum finite positive format and per-stream duration at probe, in microseconds.
+        run_count:
+          type: integer
+          minimum: 0
+          description: Count of non-deleted analysis runs for this asset at read time.
         validation_state:
           type: string
           enum: [probe_validated, fully_validated, invalid]
@@ -641,19 +692,25 @@ components:
     EffectiveRequest:
       type: object
       additionalProperties: false
-      required: [asset_id, backend, mode, target_mode, longest_min_height_ratio, requested_device, resolved_device, model_id, visibility_threshold, leg_visibility_threshold, roi_padding]
+      required: [asset_id, backend, mode, target_mode, longest_min_height_ratio, detector_confidence, tracker_max_age, tracker_n_init, tracker_nms_max_overlap, tracker_embedder, pose_instance_confidence, requested_device, resolved_device, model_id, visibility_threshold, leg_visibility_threshold, roi_padding]
       properties:
         asset_id: { type: string, format: uuid }
         backend: { type: string, const: yolo26 }
         mode: { type: string, const: standard }
         target_mode: { type: string, const: longest }
         longest_min_height_ratio: { type: number, const: 0.05 }
+        detector_confidence: { type: number, const: 0.3 }
+        tracker_max_age: { type: integer, const: 30 }
+        tracker_n_init: { type: integer, const: 1 }
+        tracker_nms_max_overlap: { type: number, const: 1.0 }
+        tracker_embedder: { type: string, const: mobilenet }
+        pose_instance_confidence: { type: number, const: 0.25 }
         requested_device: { type: string, enum: [auto, cpu, cuda] }
         resolved_device: { type: string, enum: [cpu, cuda] }
         model_id: { type: string, minLength: 1 }
-        visibility_threshold: { type: number, minimum: 0, maximum: 1 }
-        leg_visibility_threshold: { type: number, minimum: 0, maximum: 1 }
-        roi_padding: { type: number, minimum: 0 }
+        visibility_threshold: { type: number, const: 0.5 }
+        leg_visibility_threshold: { type: number, const: 0.3 }
+        roi_padding: { type: number, const: 0.3 }
     AnalysisAccepted:
       type: object
       additionalProperties: false
@@ -928,6 +985,9 @@ components:
       description: >-
         pose_available requires target and pose. pose_unavailable requires
         target and null pose. no_person and target_missing require both null.
+        Status precedence is zero detected people -> no_person; detections but
+        no usable selected box -> target_missing; selected box without pose ->
+        pose_unavailable; selected box with 17 pose slots -> pose_available.
         Every decoded frame has exactly one record; no numeric angle, grade,
         or score is calculated or serialized in this alpha.
     FrameWindow:

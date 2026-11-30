@@ -1,6 +1,6 @@
 # Windows Local Alpha Implementation Plan
 
-> **For agentic workers:** Implement tasks in order. Read [the accepted alpha contract](alpha-implementation-contract.md), [the API schema](alpha-openapi.yaml), [the SQLite schema](alpha-schema.sql), [the change protocol](../change-protocol.md), and current source before changing behavior. Keep specification changes before code in each task.
+> **For agentic workers:** Implement tasks in order. Read [the outsourcing boundary](alpha-outsourcing-handoff.md), [the accepted alpha contract](alpha-implementation-contract.md), [the UI contract](alpha-ui-contract.md), [the API schema](alpha-openapi.yaml), [the SQLite schema](alpha-schema.sql), [the change protocol](../change-protocol.md), and current source before changing behavior. Keep specification changes before code in each task.
 
 **Goal:** Deliver a personal Windows browser UI for durable YOLO26 video analysis and exact-frame pose review without a terminal during routine use.
 
@@ -31,6 +31,7 @@
 **Files:** Create `src/skisense/media/probe.py`, `src/skisense/media/decode.py`, `src/skisense/media/frame_map.py`, `tests/test_web_media.py`, `tests/fixtures/web_media/README.md`; modify the affected `docs/spec/web/` contract before code if a tested FFmpeg behavior forces a change.
 
 - [ ] Generate small synthetic MP4 fixtures with visible frame IDs: CFR 30/60, monotonic VFR, 4K short, duplicate/reversed PTS, rotation, HDR, extra video/audio, truncated input, and last-frame/long-GOP cases. Commit generation commands or source generator, not large media.
+- [ ] Add exact-boundary fixtures for probe duration from format and every stream (including mismatched audio/video lengths and missing duration), decimal/rational ceiling at 300 seconds, adjacent source PTS intervals equal to and shorter than `1/60` second, and a last relative PTS beyond declared duration. Never classify VFR using average FPS.
 - [ ] Pin decode policy `v1` and write a failing test for every accepted/rejected input class and limit boundary.
 - [ ] Implement streamed import/probe and a preparation-stage presentation-order decode that writes canonical JPEGs, with PTS agreement, immutable frame map, hashes and 4K-to-1080p transform. Probe failure does not register an asset; late decode failure retains a failed job and asset but publishes no preparation. The later scan and inference passes both read the persisted JPEGs, not new source decodes.
 - [ ] Verify `ffprobe -show_frames` PTS and FFmpeg `showinfo` PTS/count agreement, source/map/JPEG hashes and pixels against numbered fixtures; benchmark memory and disk on the reference host. Record FFmpeg path/version/build and the exact commands/results.
@@ -40,6 +41,7 @@
 **Files:** Create `src/skisense/storage/workspace.py`, `src/skisense/storage/migrations/0001_alpha.sql` (copy the accepted DDL exactly), `src/skisense/storage/repository.py`, `src/skisense/storage/publication.py`, `tests/test_web_storage.py`.
 
 - [ ] Test a fresh database, restart, foreign keys, future `user_version` refusal, exclusive writer lock, path containment, quota, no source deletion on failed probe, and confirmation-backed tombstone cleanup of a probe-validated asset with no jobs or an invalid asset with failed/cancelled jobs. Active or succeeded dependencies return 409.
+- [ ] Import identical bytes as two assets and assert separate `(asset_id, policy_version)` preparations and paths; rerunning the same asset/policy reuses its immutable preparation.
 - [ ] Implement UUID paths under `%LOCALAPPDATA%\SkiSense`, one supervisor-owned SQLite connection, transactions, staging and immutable artifact validation.
 - [ ] Validate every `FrameMapRow`, `FrameIndex` byte offset, `Frame` line and `RunManifest` against the accepted schemas before success. Simulate crash before rename, after rename/before DB commit, and after commit; on restart quarantine unreferenced files and expose only committed succeeded runs.
 
@@ -48,6 +50,8 @@
 **Files:** Create `src/skisense/engine/web_pose.py`, `src/skisense/application/worker.py`, `src/skisense/application/jobs.py`, `tests/test_web_pose.py`, `tests/test_web_jobs.py`; modify `src/skisense/backends/yolo11_backend.py` and `src/skisense/main.py` only after accepted spec and regression tests for the needed extraction/selection change.
 
 - [ ] Test that the pose-only path returns all 17 COCO slots without calling `analyze_ski_pose()` and with null score/metrics. Test 5% median matched-height eligibility just below/at the boundary, tiny-only clips with `no_eligible_target` and no CLI fallback, `longest_min_height_ratio=0.05` snapshot, and an equal matched-count fixture where coasting changes the #36 area/center tie-break but never enters the Web bbox map. Test off-frame clipping, same-ID return, different-ID candidate and multi-person warning. CLI #37 is closed by PR #42; the stricter Web no-coasting bbox map remains a separate acceptance requirement.
+- [ ] Override CLI `.env` values in a fixture and prove the Web worker still passes the accepted detector, Deep SORT, pose-instance, visibility and ROI values, snapshots every value in `EffectiveRequest` and the manifest, and preserves the CLI's independently configured behavior.
+- [ ] Test frame status precedence for zero detections, other-person-only detections, selected box without pose and selected box with nullable COCO-17 slots, including a run with no eligible target.
 - [ ] Extract the minimum shared backend/detection/track functions needed to run the selected track on preparation frames; retain legacy CLI adapter and its output behavior.
 - [ ] Test two FIFO jobs, no duplicate claim, browser disconnect, queued/running cancel, cancellation vs final commit, worker kill, child FFmpeg cleanup, hard timeout and recovery. Use a fake CPU backend in CI and a real CUDA smoke run separately.
 - [ ] Ensure the worker cannot write SQLite or publish; supervisor validates staged map/manifest/frame records before transactional success.
@@ -57,8 +61,10 @@
 **Files:** Create `src/skisense/web/app.py`, `src/skisense/web/routes.py`, `src/skisense/web/schemas.py`, `src/skisense/web/session.py`, `tests/test_web_api.py`, `tests/test_web_security.py`; update generated `web/src/api/types.ts` from the accepted OpenAPI schema.
 
 - [ ] Test OpenAPI schema generation against [alpha-openapi.yaml](alpha-openapi.yaml), exact DTO fields/nullability, all status/error branches, idempotent create after response loss and same-key/different-body conflict.
+- [ ] Test one running plus three queued analyses, a fourth transactional admission returning 409 without a run/job, concurrent submissions for the final slot, and an identical idempotency replay while full. Assert condition-specific `retryable` and `details.reason` values.
 - [ ] Implement only alpha routes, including the narrow invalid-asset cleanup route. An unfinished later route must be absent, not a success-shaped placeholder.
 - [ ] Test bootstrap reuse/expiry, restart, Host and Origin validation, CSRF on unsafe calls, session on every protected read, Range 206/416, filename/path attacks and no unbounded upload buffering.
+- [ ] Test complete/explicit/open-ended/suffix media ranges, end clamping, zero suffix, reversed/start-beyond-end, malformed/multiple ranges and exact 416 `Content-Range`; test invalid asset detail pagination and the HTTP/error-code/retryability table in the alpha contract.
 - [ ] Verify `/health` does not initialize the model and that importing the API process does not initialize CUDA.
 
 ## Task 5: Windows launcher and browser UI
@@ -66,9 +72,9 @@
 **Files:** Create `src/skisense/web/launcher.py`, `src/skisense/web/control_pipe.py`, `scripts/setup-web.ps1`, `scripts/stop-web.ps1`, `web/package.json`, `web/pnpm-lock.yaml`, `web/src/` views/components and `web/tests/alpha.spec.ts`; add a pinned Python Web dependency lock and a Windows quick-start section to both README language variants.
 
 - [ ] Implement and test one source-based setup, Start/Stop shortcuts, free loopback pre-bind, visible startup errors, authenticated AF_PIPE reopen/stop control, current-user-only control-key ACL, second launch after session expiry, stop rejection while jobs are active, no runtime Node, offline launch and default workspace outside the repository/OneDrive.
-- [ ] Build Library, Import/Configure, Jobs and Review screens using `ja-JP` copy, keyboard/focus/contrast behavior from [review-workspace.md](review-workspace.md). Show target and multi-person warnings; never show numeric scoring.
+- [ ] Build Library, Import/Configure, Jobs and Review screens using `ja-JP` copy and the exact routes, tokens, layout and interaction rules in [alpha-ui-contract.md](alpha-ui-contract.md). Show target and multi-person warnings; never show numeric scoring.
 - [ ] Test import/progress/reload/cancel/review on synthetic fixtures. Exact frame selection must pause/hide video, load matching JPEG and record atomically, reject stale requests, render canonical-pixel geometry, and restore plain video on resume.
-- [ ] Run typecheck, unit, build, Playwright at 1440×900 and 1280×720, keyboard-only, 200% zoom and manual accessibility review.
+- [ ] Run typecheck, unit, build and fixture-backed Playwright at 1440×900, 1280×720, 960×720 and 720×450 CSS viewport; test keyboard-only and 200% zoom behavior plus manual accessibility review.
 
 ## Task 6: Reference host acceptance and handoff
 

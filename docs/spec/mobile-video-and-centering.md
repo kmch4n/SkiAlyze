@@ -1,6 +1,6 @@
 # Mobile video and centered-person rendering contract
 
-**Status:** Accepted and implemented on the CLI feature branch; unit/real-media evidence and remaining limits are recorded in [verification-matrix.md](verification-matrix.md). **Initial source baseline:** `main@0cc850b8a0f5f0e2b6bcb735c01c5f772673a4bb` (inspected 2026-11-29); implementation branch includes `main@f56b62d` after [Issue #37](https://github.com/kmch4n/SkiSense/issues/37) and [PR #43](https://github.com/kmch4n/SkiSense/pull/43). **Scope:** `run.py` video analysis and its rendered MP4/best shot; still images, `compare.py`, and the accepted Web alpha are unchanged.
+**Status:** Accepted and implemented on main in PR #44; unit/real-media evidence and remaining limits are recorded in [verification-matrix.md](verification-matrix.md). **Initial source baseline:** `main@0cc850b8a0f5f0e2b6bcb735c01c5f772673a4bb` (inspected 2026-11-29); the implementation incorporated `main@f56b62d` after [Issue #37](https://github.com/kmch4n/SkiSense/issues/37) and [PR #43](https://github.com/kmch4n/SkiSense/pull/43). **Scope:** `run.py` video analysis and its rendered MP4/best shot; still images, `compare.py`, and the accepted Web alpha are unchanged.
 
 ## 1. Purpose and observed baseline (MOB-01)
 

@@ -1,7 +1,7 @@
 # SkiSense Web: product requirements
 
 **Direction: Accepted** (owner selected Web-first, 2026-11-29).
-**Broader release requirements: Proposed for review. First Windows alpha: Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md).** See [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the source baseline `main@d3d2a32efdad9ac4b6f307392bdf8334c0e76d48`.
+**Broader release requirements: Proposed for review. First Windows alpha: Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md) and [outsourcing handoff](alpha-outsourcing-handoff.md).** See [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the inspected source baseline `main@f252860` (2026-11-30).
 
 ## Purpose
 
