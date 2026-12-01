@@ -51,7 +51,7 @@ python compare.py input_file [--models sam3d,yolo11,yolo26,rtmw3d] [--frames 30,
 
 Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (trimmed and lowercased) > parsed `SKISENSE_POSE_BACKEND` > `yolo26`. Empty explicit names fall back to config; invalid explicit names raise `ValueError`. Invalid environment backend values silently fall back to `yolo26`.
 
-Boolean parser accepts `true`, `1`, `yes`, `on` (case-insensitive) as true; every other set string becomes false. Numeric parse failures and out-of-range values silently use defaults. Device and target-mode string options are case-sensitive in `.env`; backend value is lowercased/trimmed. No schema validation error is emitted for invalid environment input.
+Boolean parser accepts `true`, `1`, `yes`, `on` (case-insensitive) as true; every other set string becomes false. Numeric parse failures and out-of-range values silently use defaults. Device and target-mode string options are case-sensitive in `.env`; backend value is lowercased/trimmed. No schema validation error is emitted for invalid environment input. **Known deviation:** a misspelled, mis-cased or out-of-range value is therefore indistinguishable from an unset one, so a run can silently use a default the user did not intend ([#26](https://github.com/kmch4n/SkiSense/issues/26)).
 
 ## 4. Complete supported `SKISENSE_` environment surface
 
@@ -88,7 +88,7 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 
 `YOLO_MODEL = "yolov8x.pt"` is a fixed Python constant for person detection, **not** an environment variable. `MODEL_DIR`, `INPUT_DIR`, and `OUTPUT_DIR` derive from the repository root; they are not configurable by `.env`.
 
-**Accepted and implemented on this branch:** The video-only `--video-format {source,portrait}` and `--center-person` options, including defaults, `--image` rejection and the absence of new `.env` keys, are defined in [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility). Their CLI behavior has mocked regression tests; see the verification matrix for real-media evidence and limits.
+**Accepted and implemented on main (PR #44):** The video-only `--video-format {source,portrait}` and `--center-person` options, including defaults, `--image` rejection and the absence of new `.env` keys, are defined in [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility-mob-01). Their CLI behavior has mocked regression tests; see the verification matrix for real-media evidence and limits.
 
 ## 5. Device resolution
 

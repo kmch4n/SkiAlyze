@@ -59,11 +59,14 @@ The graph is conceptual, not a promise that all modes run each stage. Target sel
 
 Regular processing backends are `yolo26` (default), `yolo11`, and `sam3d`; `rtmw3d` is **comparison-only**. Device and dependency constraints are in [pose-backends-and-data-contracts.md](pose-backends-and-data-contracts.md).
 
+Video output defaults to the decoded source dimensions. The opt-in `--video-format portrait` and `--center-person` options change only the rendered canvas and its filename, never detection, target choice, analysis or frame count; their contract is [mobile-video-and-centering.md](mobile-video-and-centering.md).
+
 ## 5. Component ownership
 
 | Path | Primary responsibility |
 | --- | --- |
 | `src/skisense/config.py` | Repository-relative paths, `.env` parsing, setting defaults |
+| `src/skisense/errors.py` | Expected-failure classes and their CLI exit codes ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)) |
 | `src/skisense/main.py` | Device selection, YOLOv8x detection, Deep SORT, video lifecycle, target selection and drawing |
 | `src/skisense/image_processor.py` | Still-image lifecycle; reuses detection/rendering from `main.py` |
 | `src/skisense/backends/base.py` | Abstract `PoseBackend.estimate` interface |
@@ -72,12 +75,14 @@ Regular processing backends are `yolo26` (default), `yolo11`, and `sam3d`; `rtmw
 | `src/skisense/backends/sam3d_backend.py` | Gated CUDA SAM 3D Body inference and MHR conversion |
 | `src/skisense/pose_topology.py` | Joint index maps, render edges, 2D/3D semantics and flip pairs |
 | `src/skisense/pose_analyzer.py` | Angles, category grades, aggregate heuristic and landmark centers |
-| `src/skisense/zoom_tracker.py` | Target continuity, crop scale, missing-detection fallback |
+| `src/skisense/target_selection.py` | Usable-track rule and the sticky `largest` selector, independent of zoom |
+| `src/skisense/zoom_tracker.py` | Target continuity, crop scale, missing-detection fallback for source-size output |
+| `src/skisense/video_render.py` | Portrait/centered source-to-output transform used by the opt-in render path |
 | `src/skisense/preprocessing.py` | Optional ROI CLAHE |
 | `src/skisense/_logging.py` | Log/warning suppression and file-descriptor stderr redirection |
 | `src/skisense/pose_comparison.py` | Sample selection, model loop, comparison JPEG/HTML/JSON |
 | `src/skisense/compare_rtmw3d.py` | Optional RTMW3D projected 2D adapter; no score |
-| `tests/` | Backend-selection, comparison, package-import, still-image and normal-video smoke unit tests; docs link check; `tests/fakes.py` shared capture/backend/pipeline harness (not a test module) |
+| `tests/` | Backend selection, comparison, package imports, still images, target selection and coasting tracks, scoring, run outcomes, writer contract, portrait/centered rendering, docs links and contract traceability; `tests/fakes.py` is the shared capture/backend/pipeline harness, not a test module |
 | `.github/workflows/static-checks.yml` | PR/main Python compilation and Markdown relative-link checks |
 | `.github/workflows/unit-tests.yml` | PR/main full `unittest` suite on CPU with mocked models and no weights |
 
@@ -98,10 +103,10 @@ Do not interpret a topology name, landmark visibility, projected angle, camera-s
 
 ## 7. State and lifecycle
 
-A normal or fast video run creates one selected backend, and optionally YOLOv8x/Deep SORT and a `ZoomTracker`; state is held in memory until completion or interruption. `ZoomTracker` maintains the last valid target for a limited number of frames. `latest_pose_analysis` is replaced on each frame (including `None` when no valid pose); the best-shot candidate retains the highest observed score and a copied rendered frame. No state survives across runs except generated files and cached weights.
+A normal or fast video run creates one selected backend, and optionally YOLOv8x/Deep SORT and either a `ZoomTracker` (default source-size path) or a `VideoRenderer` (portrait or `--center-person`); the two are mutually exclusive. State is held in memory until completion or interruption. `ZoomTracker` maintains the last valid target for a limited number of frames. `latest_pose_analysis` is replaced on each frame (including `None` when no valid pose); the best-shot candidate retains the highest observed score and a copied rendered frame. No state survives across runs except generated files and cached weights.
 
-`compare.py` loads one comparison backend at a time across the selected frames, records failure per model/frame, then closes it. Clean shutdown paths are not exception-safe in all modes; see [output-and-failure-semantics.md](output-and-failure-semantics.md).
+`compare.py` loads one comparison backend at a time across the selected frames, records failure per model/frame, then closes it in a `finally`. Since [#24](https://github.com/kmch4n/SkiSense/issues/24), video and image runs also release the capture, writer, backend and GUI windows in a `finally` on every path, including the `longest` pre-scan's own capture and progress bar; see [output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes).
 
 ## 8. Confidence, compatibility and non-goals
 
-The codebase contains explicit limitations and unverified claims, collected in the [verification matrix](verification-matrix.md). Notably, `--high` is a no-op; SAM3D full-frame lacks a detector; MP4 write success is unchecked; scoring thresholds are unvalidated. Throughput, relative model quality, real-time operation and cross-platform SAM3D compatibility have **not** been established by this source review.
+The codebase contains explicit limitations and unverified claims, collected in the [verification matrix](verification-matrix.md). Notably, `--high` is a no-op ([#4](https://github.com/kmch4n/SkiSense/issues/4)); SAM3D full-frame lacks a detector ([#16](https://github.com/kmch4n/SkiSense/issues/16)); scoring thresholds are unvalidated ([#19](https://github.com/kmch4n/SkiSense/issues/19)); and invalid `.env` values fall back to defaults without a diagnostic ([#26](https://github.com/kmch4n/SkiSense/issues/26)). Since [#17](https://github.com/kmch4n/SkiSense/issues/17) the writer is checked at open and the annotated file must be non-empty, but the MP4 is not validated beyond that. Throughput, relative model quality, real-time operation and cross-platform SAM3D compatibility have **not** been established by this source review.

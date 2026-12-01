@@ -73,7 +73,7 @@ The pre-scan incurs a full separate detection/tracking pass, even in fast mode a
 Rules:
 1. **Sticky `largest`** (`StickyLargestTargetSelector`) keeps the current track only while it is usable, and returns its **clipped** box. Otherwise it selects the largest track **matched in this frame** (by clipped area) and remembers it. If no track is matched, the result is `None` (missing target, §3.1). A coasting track is never selected as a *new* target.
 2. **`longest` pre-scan** records a track's box only on its usable frames (§3, §3.0). Ranking still counts matched frames only.
-3. A box whose centre is outside the frame is never selected, recorded or used for zoom, even within the grace period.
+3. A **coasting** box whose predicted centre is outside the frame is never selected, recorded or used for zoom, even within the grace period. A matched box may have its original centre outside the frame; it is usable only when clipping leaves a non-empty box (§3.2 definition above).
 4. **Compatibility.** Normal `largest` now switches to a visible person after the grace period, instead of following a prediction for up to 30 frames. It never targets a box outside the frame. `longest` plans lose predicted frames beyond the grace period; those frames become missing-target frames, so zoom holds the last target (§3.1). Scoring semantics are unchanged.
 
 **Observed before #37 (`main@5bb6157` and earlier):** any confirmed track was eligible. The selector returned unclipped predicted boxes for up to 30 frames and could switch to a coasting track whose box lay entirely outside the frame. On `IMG_4460.mp4` (normal `largest`) the chosen track was coasting on 50 frames while another person was matched, 44 of those frames had no analysis, and 18 boxes lay fully outside the frame.
@@ -113,7 +113,7 @@ On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the c
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 
-**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiSense/issues/37) from `main@72ed32a`; the source-size default path above remains the CLI baseline.
+**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform; the default path still uses `ZoomTracker`. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiSense/issues/37) from `main@72ed32a`; the source-size default path above remains the CLI baseline.
 
 ## 7. Mode-specific acceptance considerations
 
