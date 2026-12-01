@@ -73,8 +73,8 @@
 - [x] Decode a three-frame synthetic `mp4v` output and assert 720×1280, source FPS and frame count; test geometry/padding and writer unavailability in isolated unit tests. Both real best shots are 720×1280. A synthetic scored best-shot fixture remains untested.
 - [x] Run both owner-supplied clips in normal YOLO26 mode after integrating `main@f56b62d`, inspect selected-person positioning, whole-box fit and panel legibility. The CLI outputs remain silent. Separate H.264/AAC PoC handoff files fully decoded on Windows. Fast-mode real inference is outside this requested PoC; actual phone playback is still required before claiming phone compatibility.
 - [x] Rebase after Issue #37 merged, reconcile changed track eligibility and rerun selection/render tests. Issue #23 remains a separate default-crop issue.
-- [ ] Run `git diff --check`, inspect changed files and acceptance criteria, seek independent code/spec review, then create a PR using `.github/pull_request_template.md`. Record exact checks and unverified hardware. Use the repository's gitmoji commit rules.
+- [x] Run `git diff --check`, inspect changed files and acceptance criteria, seek independent code/spec review, then create a PR using `.github/pull_request_template.md`. Record exact checks and unverified hardware. Use the repository's gitmoji commit rules. PR [#44](https://github.com/kmch4n/SkiSense/pull/44) merged into `main@f252860` on 2026-11-30.
 
 ## Handoff status
 
-Tasks 1–3 are implemented and covered by CPU/mock tests. Both real-media PoC runs are verified; PR review remains in progress, and the synthetic scored best-shot fixture is outstanding. The CLI still does not deliver Web export, H.264, audio preservation or verified phone playback. Separately transcoded PoC handoff artifacts do not change that CLI contract.
+Tasks 1–4 are merged into `main` as `f252860` (PR #44) and covered by CPU/mock tests. Both real-media PoC runs are verified; the synthetic scored best-shot fixture is outstanding. The CLI still does not deliver Web export, H.264, audio preservation or verified phone playback. Separately transcoded PoC handoff artifacts do not change that CLI contract.
