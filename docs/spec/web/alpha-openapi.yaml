@@ -630,8 +630,8 @@ components:
         original_filename: { type: string, minLength: 1, maxLength: 255 }
         source_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         byte_length: { type: integer, minimum: 1 }
-        width: { type: integer, minimum: 1 }
-        height: { type: integer, minimum: 1 }
+        width: { type: integer, minimum: 2 }
+        height: { type: integer, minimum: 2 }
         duration_us:
           type: integer
           minimum: 1
@@ -865,8 +865,8 @@ components:
         asset_id: { type: string, format: uuid }
         media_preparation_id: { type: string, format: uuid }
         source_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
-        source_width: { type: integer, minimum: 1 }
-        source_height: { type: integer, minimum: 1 }
+        source_width: { type: integer, minimum: 2 }
+        source_height: { type: integer, minimum: 2 }
         canonical_width: { type: integer, minimum: 2 }
         canonical_height: { type: integer, minimum: 2 }
         frame_count: { type: integer, minimum: 1, maximum: 9000 }
