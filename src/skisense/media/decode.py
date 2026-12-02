@@ -1,0 +1,431 @@
+"""Decode policy version 1 (MEDIA-03).
+
+One FFmpeg pass decodes the source in presentation order with no rate
+conversion, duplication or dropping, scales it to the canonical size and
+emits ``bgr24``, which is encoded to the JPEGs that both the model and the
+review UI later read. ``ffprobe`` and ``showinfo`` timestamps must agree.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+import subprocess
+import threading
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from pathlib import Path
+from typing import List, Optional, Sequence
+
+import cv2
+import numpy as np
+
+from . import (
+    ALPHA_LIMITS,
+    CORRUPT_MEDIA,
+    LIMIT_EXCEEDED,
+    Limits,
+    MediaRejected,
+)
+from .frame_map import (
+    FRAME_MAP_FILENAME,
+    FRAMES_DIRNAME,
+    FrameMapRow,
+    jpeg_relpath,
+    validate_frame_map,
+    write_frame_map,
+)
+from .probe import FfmpegTools, ProbeResult
+
+#: Decode policy identifier; OpenAPI fixes RunManifest.decode_policy_version.
+DECODE_POLICY_VERSION = "1"
+#: Canonical bound applied before any scaling decision.
+CANONICAL_MAX_WIDTH = 1920
+CANONICAL_MAX_HEIGHT = 1080
+#: Smallest canonical edge the policy allows.
+MIN_CANONICAL_EDGE = 2
+JPEG_QUALITY = 90
+
+_SHOWINFO_RE = re.compile(r"\bn:\s*(\d+)\s+pts:\s*(-?\d+)\b")
+
+
+@dataclass(frozen=True)
+class CanonicalSize:
+    """Canonical frame size and the exact source-to-canonical scales."""
+
+    width: int
+    height: int
+    scale_x: Fraction
+    scale_y: Fraction
+
+    @property
+    def scale_filter(self) -> str:
+        """Return the FFmpeg filter string recorded with the preparation."""
+        return f"scale={self.width}:{self.height}:flags=bicubic"
+
+
+@dataclass(frozen=True)
+class PreparationResult:
+    """Everything a caller needs to publish one immutable preparation."""
+
+    policy_version: str
+    source_width: int
+    source_height: int
+    canonical_width: int
+    canonical_height: int
+    scale_x: Fraction
+    scale_y: Fraction
+    scale_filter: str
+    frame_count: int
+    duration_us: int
+    rows: List[FrameMapRow]
+    frame_map_relpath: str
+    frame_map_sha256: str
+
+
+def _even_floor(value: Fraction) -> int:
+    return int(math.floor(value)) // 2 * 2
+
+
+def canonical_size(width: int, height: int) -> CanonicalSize:
+    """Return the canonical size for a source frame.
+
+    ``scale = min(1, 1920/width, 1080/height)``; each scaled edge is floored
+    to an even integer with a minimum of two, and the source is never
+    upscaled. The returned scales are the achieved rational ratios, which is
+    what later maps source geometry onto canonical pixels.
+    """
+    if width < 2 or height < 2:
+        raise ValueError("Source dimensions must be at least 2x2")
+    scale = min(
+        Fraction(1),
+        Fraction(CANONICAL_MAX_WIDTH, width),
+        Fraction(CANONICAL_MAX_HEIGHT, height),
+    )
+    canonical_width = max(MIN_CANONICAL_EDGE, _even_floor(width * scale))
+    canonical_height = max(MIN_CANONICAL_EDGE, _even_floor(height * scale))
+    return CanonicalSize(
+        width=canonical_width,
+        height=canonical_height,
+        scale_x=Fraction(canonical_width, width),
+        scale_y=Fraction(canonical_height, height),
+    )
+
+
+def relative_timestamps_us(
+    pts_list: Sequence[int], time_base: Fraction
+) -> List[int]:
+    """Return ``floor((pts - first_pts) * num * 1e6 / den)`` for each frame."""
+    if not pts_list:
+        return []
+    first = pts_list[0]
+    return [
+        int(math.floor((pts - first) * time_base * 1_000_000))
+        for pts in pts_list
+    ]
+
+
+def check_pixel_budget(
+    frame_count: int, width: int, height: int, limits: Limits = ALPHA_LIMITS
+) -> None:
+    """Reject a source whose decoded pixel total exceeds the alpha budget."""
+    total = frame_count * width * height
+    if total > limits.max_total_pixels:
+        raise MediaRejected(
+            LIMIT_EXCEEDED,
+            f"The clip decodes more than {limits.max_total_pixels} pixels.",
+        )
+
+
+def validate_timeline(
+    pts_list: Sequence[int],
+    time_base: Fraction,
+    duration_us: int,
+    limits: Limits = ALPHA_LIMITS,
+) -> List[int]:
+    """Validate the presentation timeline and return relative timestamps.
+
+    Adjacent intervals are compared as exact rationals against the limit, so
+    average frame rate never takes part in the decision.
+    """
+    if not pts_list:
+        raise MediaRejected(CORRUPT_MEDIA, "The clip decodes no frames.")
+    if len(pts_list) > limits.max_frames:
+        raise MediaRejected(
+            LIMIT_EXCEEDED,
+            f"The clip has more than {limits.max_frames} frames.",
+        )
+
+    for previous, current in zip(pts_list, pts_list[1:]):
+        if current <= previous:
+            raise MediaRejected(
+                CORRUPT_MEDIA,
+                "The presentation timestamps repeat or move backwards.",
+            )
+        if (current - previous) * time_base < limits.min_frame_interval:
+            raise MediaRejected(
+                CORRUPT_MEDIA,
+                "The source frame interval is faster than 60 frames per second.",
+            )
+
+    timestamps = relative_timestamps_us(pts_list, time_base)
+    for previous, current in zip(timestamps, timestamps[1:]):
+        if current <= previous:
+            raise MediaRejected(
+                CORRUPT_MEDIA, "The relative timestamps do not increase."
+            )
+    if timestamps[-1] > duration_us:
+        raise MediaRejected(
+            CORRUPT_MEDIA,
+            "The last frame lies beyond the declared media duration.",
+        )
+    return timestamps
+
+
+def source_frame_pts(
+    path: Path, tools: FfmpegTools, limits: Limits = ALPHA_LIMITS
+) -> List[int]:
+    """Stream each best-effort PTS and stop before storing an excess frame."""
+    process = subprocess.Popen(
+        [
+            tools.ffprobe, "-v", "error", "-select_streams", "v:0",
+            "-show_frames", "-show_entries", "frame=best_effort_timestamp",
+            "-of", "csv=p=0", str(path),
+        ],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
+    )
+    assert process.stdout is not None
+    timestamps: List[int] = []
+    try:
+        for line in process.stdout:
+            # The CSV writer can append first-frame H.264 side-data after a
+            # comma even when only the frame PTS was requested.
+            value = line.partition(",")[0].strip()
+            if re.fullmatch(r"-?\d{1,19}", value) is None:
+                raise MediaRejected(
+                    CORRUPT_MEDIA,
+                    "A frame does not declare a valid presentation timestamp.",
+                )
+            timestamps.append(int(value))
+            if len(timestamps) > limits.max_frames:
+                raise MediaRejected(
+                    LIMIT_EXCEEDED,
+                    f"The clip has more than {limits.max_frames} frames.",
+                )
+        if process.wait() != 0:
+            raise MediaRejected(CORRUPT_MEDIA, "The clip's frames could not be read.")
+        return timestamps
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        raise
+    finally:
+        process.stdout.close()
+
+
+def _read_exactly(stream, size: int) -> Optional[bytes]:
+    """Read exactly ``size`` bytes, or return None at a clean end of stream."""
+    chunks: List[bytes] = []
+    remaining = size
+    while remaining > 0:
+        chunk = stream.read(remaining)
+        if not chunk:
+            return None if not chunks else b"".join(chunks)
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+class _DecodeSession:
+    """One FFmpeg decode pass whose frames are consumed as they arrive.
+
+    Frames are never accumulated: at 1080p a single frame is about 6 MB, so
+    holding the alpha's 9,000-frame maximum would need tens of gigabytes.
+    The caller encodes and writes each frame before the next is read, which
+    keeps peak memory at roughly one frame.
+
+    ``showinfo`` writes to stderr while pixels stream on stdout, so stderr is
+    drained on its own thread; reading both from one thread deadlocks once a
+    pipe buffer fills.
+    """
+
+    def __init__(self, source: Path, tools: FfmpegTools, size: CanonicalSize) -> None:
+        self._size = size
+        self._frame_bytes = size.width * size.height * 3
+        self._stderr_chunks: List[bytes] = []
+        self._process = subprocess.Popen(
+            [
+                tools.ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin",
+                "-i", str(source),
+                "-vf", f"{size.scale_filter},showinfo",
+                "-fps_mode", "passthrough", "-an", "-sn", "-dn",
+                "-f", "rawvideo", "-pix_fmt", "bgr24", "-",
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        assert self._process.stdout is not None
+        assert self._process.stderr is not None
+        self._reader = threading.Thread(target=self._drain, daemon=True)
+        self._reader.start()
+
+    def _drain(self) -> None:
+        for line in iter(self._process.stderr.readline, b""):
+            self._stderr_chunks.append(line)
+
+    def frames(self):
+        """Yield each decoded frame as a ``(height, width, 3)`` BGR array."""
+        while True:
+            payload = _read_exactly(self._process.stdout, self._frame_bytes)
+            if payload is None:
+                return
+            if len(payload) != self._frame_bytes:
+                raise MediaRejected(
+                    CORRUPT_MEDIA, "The decoder produced a truncated frame."
+                )
+            yield np.frombuffer(payload, dtype=np.uint8).reshape(
+                self._size.height, self._size.width, 3
+            )
+
+    def finish(self) -> List[int]:
+        """Close the pass and return the ``showinfo`` presentation timestamps."""
+        self._process.stdout.close()
+        returncode = self._process.wait()
+        self._reader.join(timeout=10)
+        self._process.stderr.close()
+        stderr_text = b"".join(self._stderr_chunks).decode("utf-8", "replace")
+        if returncode != 0:
+            raise MediaRejected(CORRUPT_MEDIA, "The clip could not be decoded.")
+        return [int(m.group(2)) for m in _SHOWINFO_RE.finditer(stderr_text)]
+
+    def abort(self) -> None:
+        """Stop the pass without inspecting its result."""
+        if self._process.poll() is None:
+            self._process.kill()
+        for pipe in (self._process.stdout, self._process.stderr):
+            if pipe is not None and not pipe.closed:
+                pipe.close()
+        self._process.wait()
+        self._reader.join(timeout=10)
+
+
+def decode_preparation(
+    source: Path,
+    probe: ProbeResult,
+    tools: FfmpegTools,
+    out_dir: Path,
+    limits: Limits = ALPHA_LIMITS,
+) -> PreparationResult:
+    """Decode ``source`` into an immutable preparation under ``out_dir``."""
+    source_path = Path(source)
+    directory = Path(out_dir)
+    if directory.exists() and any(directory.iterdir()):
+        raise FileExistsError("A media preparation requires an empty staging directory.")
+
+    pixel_frame_limit = limits.max_total_pixels // (probe.width * probe.height)
+    inspection_limits = replace(
+        limits, max_frames=min(limits.max_frames, pixel_frame_limit)
+    )
+    pts_list = source_frame_pts(source_path, tools, inspection_limits)
+    time_base = probe.time_base
+    timestamps = validate_timeline(pts_list, time_base, probe.duration_us, limits)
+    check_pixel_budget(len(pts_list), probe.width, probe.height, limits)
+
+    size = canonical_size(probe.width, probe.height)
+    (directory / FRAMES_DIRNAME).mkdir(parents=True, exist_ok=True)
+
+    rows: List[FrameMapRow] = []
+    written_paths: List[Path] = []
+
+    def discard_staged_files() -> None:
+        for path in written_paths:
+            path.unlink(missing_ok=True)
+        (directory / FRAME_MAP_FILENAME).unlink(missing_ok=True)
+
+    session = _DecodeSession(source_path, tools, size)
+    try:
+        for index, image in enumerate(session.frames()):
+            if index >= len(pts_list):
+                raise MediaRejected(
+                    CORRUPT_MEDIA,
+                    "The decoder produced more frames than the inspector found.",
+                )
+            encoded, buffer = cv2.imencode(
+                ".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_QUALITY]
+            )
+            if not encoded:
+                raise MediaRejected(
+                    CORRUPT_MEDIA, "A decoded frame could not be stored."
+                )
+            jpeg = buffer.tobytes()
+            relpath = jpeg_relpath(index)
+            jpeg_path = directory / relpath
+            written_paths.append(jpeg_path)
+            jpeg_path.write_bytes(jpeg)
+            rows.append(
+                FrameMapRow(
+                    frame_index=index,
+                    source_pts=int(pts_list[index]),
+                    time_base_num=time_base.numerator,
+                    time_base_den=time_base.denominator,
+                    timestamp_us=timestamps[index],
+                    canonical_width=size.width,
+                    canonical_height=size.height,
+                    jpeg_relpath=relpath,
+                    jpeg_sha256=hashlib.sha256(jpeg).hexdigest(),
+                    jpeg_byte_length=len(jpeg),
+                )
+            )
+    except BaseException:
+        session.abort()
+        discard_staged_files()
+        raise
+    try:
+        showinfo_pts = session.finish()
+
+        if len(rows) != len(pts_list):
+            raise MediaRejected(
+                CORRUPT_MEDIA,
+                "The decoded frame count does not match the inspected frame count.",
+            )
+        if showinfo_pts != list(pts_list):
+            raise MediaRejected(
+                CORRUPT_MEDIA,
+                "The decoder and the inspector disagree about presentation timestamps.",
+            )
+
+        validate_frame_map(
+            rows, directory,
+            expected_size=(size.width, size.height),
+            expected_count=len(pts_list),
+        )
+        frame_map_sha256 = write_frame_map(rows, directory / FRAME_MAP_FILENAME)
+
+        return PreparationResult(
+            policy_version=DECODE_POLICY_VERSION,
+            source_width=probe.width,
+            source_height=probe.height,
+            canonical_width=size.width,
+            canonical_height=size.height,
+            scale_x=size.scale_x,
+            scale_y=size.scale_y,
+            scale_filter=size.scale_filter,
+            frame_count=len(rows),
+            duration_us=probe.duration_us,
+            rows=rows,
+            frame_map_relpath=FRAME_MAP_FILENAME,
+            frame_map_sha256=frame_map_sha256,
+        )
+    except BaseException:
+        session.abort()
+        discard_staged_files()
+        raise
+
+
+__all__ = [
+    "CANONICAL_MAX_HEIGHT", "CANONICAL_MAX_WIDTH", "CanonicalSize",
+    "DECODE_POLICY_VERSION", "JPEG_QUALITY", "PreparationResult",
+    "canonical_size", "check_pixel_budget", "decode_preparation",
+    "relative_timestamps_us", "source_frame_pts", "validate_timeline",
+]
