@@ -8,9 +8,10 @@ exercise the accepted media contract
 **No media is committed.** Tests call `build_all()` with a `tempfile` directory,
 so the clips exist only for the duration of a run, as
 [change-protocol.md §6](../../../docs/spec/change-protocol.md#6-test-lifecycle)
-rule 6 requires. The generator needs `ffmpeg` and `ffprobe` on `PATH`; tests
-that call it are skipped otherwise
-([#47](https://github.com/kmch4n/SkiSense/issues/47)).
+rule 6 requires. The generator needs `ffmpeg` and `ffprobe` on `PATH`. Tests
+that call it **fail** with a setup message when they are missing; they are not
+skipped. The `unit-tests` CI job installs Ubuntu's packaged FFmpeg and runs them
+on every pull request ([#47](https://github.com/kmch4n/SkiSense/issues/47)).
 
 ## Frame identity
 

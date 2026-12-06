@@ -315,7 +315,9 @@ No source inspection, static CI job or mocked unit test proves skiing-form accur
   checks and the full suite on CPU (`.github/workflows/unit-tests.yml`,
   mocked models, no weights). Tests must not need weights, a GPU or
   network access; put orchestration fakes in `tests/fakes.py`
-  (`PipelineHarness`).
+  (`PipelineHarness`). `ffmpeg` and `ffprobe` must be on `PATH`: the Web
+  media fixture tests in `tests/test_web_media.py` fail without them
+  instead of skipping, and CI installs them (#47).
 - If you change pipeline behavior, run the smallest validation that
   matches the change. Check for import/runtime errors, config/path
   regressions, output file generation, and overlay placement.
