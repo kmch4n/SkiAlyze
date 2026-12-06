@@ -34,8 +34,8 @@ Both regular concrete classes also implement `estimate_full_frame(frame) -> list
   "bbox": (px, py, pw, ph),                # padded ROI, original-frame pixels
   "detection_bbox": (x, y, w, h),         # original detector bbox
   "torso_center": (cx, cy) | None,         # ROI-relative pixels
-  "shoulder_center": (cx, cy),             # ROI-relative pixels
-  "hip_center": (cx, cy),                  # ROI-relative pixels
+  "shoulder_center": (cx, cy) | None,      # ROI-relative pixels
+  "hip_center": (cx, cy) | None,           # ROI-relative pixels
   "topology": PoseTopology,                # COCO_17 or MHR_BODY
 }
 ```
@@ -85,6 +85,8 @@ Weight handling: first look for `models/<pose checkpoint>`. If absent, move a sa
 ## 5. SAM 3D Body inference
 
 `Sam3dBackend` rejects a resolved device other than `cuda`. It inserts `external/sam-3d-body/` into `sys.path` when present, imports `sam_3d_body` directly, loads gated Hugging Face weights with `load_sam_3d_body_hf`, and creates `SAM3DBodyEstimator` with `human_detector=None`, `human_segmentor=None`, `fov_estimator=None`. Hand refinement selects inference type `full`; default `body` skips it. External setup details: [../sam3d_setup.md](../sam3d_setup.md).
+
+Upstream `process_one_image` prints a banner to **stdout** (`####### Please make sure the input image is in RGB format`) on every call with an ndarray. When `SKISENSE_DEBUG=false`, every upstream call in `estimate` and `estimate_full_frame` runs with Python-level stdout redirected to a discarded buffer; with `SKISENSE_DEBUG=true` stdout passes through ([#67](https://github.com/kmch4n/SkiSense/issues/67), OUT-05). Native writes to fd 1 are not captured.
 
 In ROI mode, SkiSense still passes the **entire RGB frame**, plus a **single padded `xyxy` box**, to the estimator. It converts the first result's projected 2D joints to padded-ROI normalized `x/y` and first 63 MHR joints to camera-space 3D; unsupported/unused hand slots receive visibility 0.0, used joints receive visibility 1.0. It requires 2D and 3D arrays with at least 63 rows. It then scores with the MHR topology.
 

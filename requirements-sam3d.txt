@@ -9,6 +9,10 @@
 # YOLOv8x person bboxes; --fast currently has a whole-image fallback issue.
 # See docs/sam3d_setup.md and Issue #16 for limitations; whether omitted
 # upstream detector dependencies are dispensable requires installation tests.
+#
+# Upstream training/development-only packages are omitted (#75): wandb
+# (imported lazily only for training logs), tensorboard, pytest, black and
+# the unrelated PyPI "ffmpeg" stub. Install them yourself to train upstream.
 pytorch-lightning
 pyrender
 opencv-python
@@ -29,17 +33,12 @@ networkx==3.2.1
 roma
 joblib
 seaborn
-wandb
 appdirs
-ffmpeg
 cython
 jsonlines
-pytest
 xtcocotools
 loguru
 optree
 fvcore
-black
 pycocotools
-tensorboard
 huggingface_hub>=1.0.0
