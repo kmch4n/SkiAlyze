@@ -55,7 +55,7 @@ class ProcessImageTest(unittest.TestCase):
         runs = self._run(backend, [SMALL, LARGE])
         self.assertEqual(backend.estimate_calls, [LARGE])
         self.assertEqual(len(runs), 1)
-        self.assertTrue((runs[0] / "image.jpg").is_file())
+        self.assertTrue((runs[0] / "image.png").is_file())
         output = self._output(runs[0]).astype(int)
         x, y, w, h = LARGE
         interior = output[y + 3:y + h - 3, x + 3:x + w - 3]

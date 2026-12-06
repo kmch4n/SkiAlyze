@@ -41,7 +41,7 @@ in each frame is the shared target; inspect the cyan box in the first column
 to verify it is the intended skier. The program keeps each model loaded while
 processing the selected frames and releases it before loading the next one.
 
-Open `output/comparison_YYYYMMDD_HHMMSS/index.html` or the individual
+Open `output/comparison_YYYYMMDD_HHMMSS/index.html` (a `_2`, `_3`, ... suffix is added if the directory exists) or the individual
 `frame_*_comparison.jpg` files. `results.json` records the selected bbox,
 package versions, per-model status, inference time, projected 2D landmarks,
 and available raw 3D joints. The `visibility` field is a model keypoint score

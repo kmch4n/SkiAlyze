@@ -17,6 +17,7 @@ from .config import (
 )
 from ._logging import DEBUG, SuppressStderr
 from .backends import get_backend
+from .output_paths import create_run_output_dir, source_copy_name
 from .errors import (
     InputError,
     OutputError,
@@ -1052,16 +1053,16 @@ def process_video(
             )
             raise UnsupportedModeError("Selected pose backend does not support fast mode")
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_dir = os.path.join(OUTPUT_DIR, timestamp)
-        os.makedirs(output_dir, exist_ok=True)
+        output_dir = create_run_output_dir(OUTPUT_DIR)
 
         output_video_name = "video_pose_fast.mp4" if fast_mode else "video_pose.mp4"
         if video_format == "portrait":
             output_video_name = output_video_name.replace(".mp4", "_portrait.mp4")
         output_video_path = os.path.join(output_dir, output_video_name)
         best_shot_path = os.path.join(output_dir, "best_shot.jpg")
-        input_copy_path = os.path.join(output_dir, "video.mp4")
+        input_copy_path = os.path.join(
+            output_dir, source_copy_name("video", video_path)
+        )
 
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
         out = cv2.VideoWriter(

@@ -7,7 +7,6 @@ pose estimation to the selected pose backend.
 import os
 import shutil
 import time
-from datetime import datetime
 from typing import Optional
 
 import cv2
@@ -15,6 +14,7 @@ import cv2
 from .backends import get_backend
 from .config import CONFIG_WARNINGS, DEVICE_PREFERENCE, INPUT_DIR, OUTPUT_DIR
 from .errors import InputError, OutputError
+from .output_paths import create_run_output_dir, source_copy_name
 from .main import (
     draw_bbox_on_zoomed_frame,
     draw_info_panel,
@@ -94,12 +94,12 @@ def process_image(
         log_message(f"  - Device preference: {DEVICE_PREFERENCE}")
         log_message("=" * 40)
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_dir = os.path.join(OUTPUT_DIR, timestamp)
-        os.makedirs(output_dir, exist_ok=True)
+        output_dir = create_run_output_dir(OUTPUT_DIR)
 
         output_image_path = os.path.join(output_dir, "image_pose.jpg")
-        input_copy_path = os.path.join(output_dir, "image.jpg")
+        input_copy_path = os.path.join(
+            output_dir, source_copy_name("image", image_path)
+        )
         try:
             shutil.copy2(image_path, input_copy_path)
         except OSError as exc:
