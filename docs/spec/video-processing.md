@@ -16,7 +16,7 @@
 8. When `target_mode=longest`, perform a full-video target-selection pre-scan **regardless of zoom state** (§3.1). If it finds no confirmed tracks, switch the active mode to `largest`.
 9. For normal video with active `largest` (including a failed `longest` pre-scan fallback), initialize Deep SORT for per-frame tracking regardless of zoom state. Begin the rendering loop.
 
-`high_precision=True` **only logs** a future interpolation feature. The frame iteration, sampling, output FPS and estimation behavior are unchanged ([#4](https://github.com/kmch4n/SkiSense/issues/4)).
+`high_precision=True` is deprecated and has no effect: it logs a deprecation warning, and the frame iteration, sampling, output FPS and estimation behavior are unchanged ([cli-and-configuration.md §1.1](cli-and-configuration.md#11-deprecated---high-cli-02), [#4](https://github.com/kmch4n/SkiSense/issues/4)).
 
 ## 2. YOLOv8x person detection
 

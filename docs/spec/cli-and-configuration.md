@@ -1,6 +1,6 @@
 # CLI and configuration contract
 
-**Status:** Observed as-is, except §3.1 (accepted and implemented, [#26](https://github.com/kmch4n/SkiSense/issues/26)). **Code:** `run.py`, `compare.py`, `src/skisense/config.py`, `src/skisense/backends/__init__.py`, `src/skisense/main.py`.
+**Status:** Observed as-is, except §1.1 (`--high` deprecation, accepted and implemented, [#4](https://github.com/kmch4n/SkiSense/issues/4)) and §3.1 (accepted and implemented, [#26](https://github.com/kmch4n/SkiSense/issues/26)). **Code:** `run.py`, `compare.py`, `src/skisense/config.py`, `src/skisense/backends/__init__.py`, `src/skisense/main.py`.
 
 ## 1. `run.py` command surface
 
@@ -14,7 +14,7 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | `input_file` | `video.mp4` for video; `image.jpg` for image, under `input/` | Actual path made by `os.path.join(INPUT_DIR, filename)`; absolute input overrides prefix |
 | `--image` | False; calls `process_image` if present | Cannot combine with `--high`, `--fast`, or `--target-mode` |
 | `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; `longest` still runs the YOLOv8x + Deep SORT pre-scan |
-| `--high` | False; logs planned frame interpolation but **does not implement it** | Video-only; Issue [#4](https://github.com/kmch4n/SkiSense/issues/4) |
+| `--high` | False. **Deprecated, no effect** (§1.1) | Video-only; still rejected with `--image` and `--fast`; [#4](https://github.com/kmch4n/SkiSense/issues/4) |
 | `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
 | `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; constructor errors still possible |
 
@@ -25,7 +25,20 @@ Argument combinations forbidden by the CLI are rejected with `argparse.parser.er
 | 0 | Completed |
 | 1 | Invalid input, unsupported mode, output failure, or an unexpected error (with traceback) |
 | 2 | Invalid CLI arguments (argparse) |
-| 130 | Interrupted (GUI `q` or Ctrl+C) | `--high` and `--fast` are not equivalent accuracy/performance levels. Models and package imports occur even for requesting CLI help.
+| 130 | Interrupted (GUI `q` or Ctrl+C) |
+
+`--high` and `--fast` are not equivalent accuracy/performance levels. Models and package imports occur even for requesting CLI help.
+
+### 1.1 Deprecated `--high` (CLI-02)
+
+**Accepted ([#4](https://github.com/kmch4n/SkiSense/issues/4)).** `--high` is deprecated and has **no effect**. No high-precision or frame-interpolation path exists, so a run with `--high` is identical to the same run without it: same frames, inference, selection, scores, outputs and exit code.
+
+- The flag is still accepted, so existing scripts keep working. Its argument rules are unchanged: it is video-only (rejected with `--image`) and rejected with `--fast` (exit 2).
+- `--help` labels it deprecated with no effect.
+- When `process_video` is called with `high_precision=True` (the CLI flag or a programmatic call), it logs one English warning near the start of the run: the option is deprecated, has no effect and is not implemented. The parameter stays in the signature for compatibility.
+- Whether to remove the flag or implement a specified high-precision mode is a separate future decision. Neither is promised here.
+
+*Observed before #4:* the help text advertised a "high precision mode (frame interpolation)", and the run only logged a Japanese message saying interpolation was planned. The processing path was unchanged.
 
 Examples:
 

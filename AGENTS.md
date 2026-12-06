@@ -76,7 +76,7 @@ python run.py my_ski_video.mp4
 # Run with a still image
 python run.py skier.jpg --image
 
-# High precision mode placeholder (not implemented, Issue #4)
+# --high is deprecated and has no effect; it only logs a warning (Issue #4)
 python run.py --high
 
 # Fast mode: skip per-frame YOLOv8 + Deep SORT and run the backend on the
@@ -302,7 +302,7 @@ The current as-is behavior and pending validation are described in
 `docs/spec/output-and-failure-semantics.md`, and
 `docs/spec/verification-matrix.md`.
 
-- `--high` only logs intent; interpolation is not implemented ([#4](https://github.com/kmch4n/SkiSense/issues/4)).
+- `--high` is deprecated and has no effect; it only logs a warning ([#4](https://github.com/kmch4n/SkiSense/issues/4), `docs/spec/cli-and-configuration.md` §1.1).
 - `--fast --pose-backend sam3d` has no internal person detector and uses an upstream whole-image fallback ([#16](https://github.com/kmch4n/SkiSense/issues/16)).
 - Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with PR #20. Verify coverage, not issue state.
 

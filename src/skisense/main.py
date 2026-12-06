@@ -955,7 +955,8 @@ def process_video(
 
     Args:
         video_file: Video filename in input/ directory. Defaults to "video.mp4".
-        high_precision: If True, use frame interpolation for higher accuracy.
+        high_precision: Deprecated; has no effect and only logs a warning
+            (Issue #4, cli-and-configuration.md §1.1).
         fast_mode: If True, run full-frame pose estimation without Deep SORT.
         target_mode: "longest" follows the longest visible track; "largest"
             follows the sticky tracked (normal) or largest (fast) person.
@@ -1139,7 +1140,10 @@ def process_video(
             f"size={output_width}x{output_height}, fps={fps:.3f}, audio=none"
         )
         if high_precision:
-            log_message("高精度モード: フレーム補間を使用（将来実装予定）")
+            log_message(
+                "Warning: --high (high_precision) is deprecated and has no effect; "
+                "high-precision processing is not implemented (Issue #4)"
+            )
         if fast_mode and active_target_mode == "longest":
             log_message(
                 f"高速モード: {pose_backend.display_name} の全画面推論と"
