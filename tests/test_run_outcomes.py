@@ -131,12 +131,12 @@ class VideoRunOutcomeTest(_HarnessTest):
 
     def test_best_shot_write_failure_is_an_output_error(self):
         backend = FakeBackend(estimate_full_frame=lambda f: [_scored_pose(f)])
-        real_imwrite = video_module.cv2.imwrite
+        real_write = video_module.write_image
         with self.harness.video(backend) as stack:
             stack.enter_context(patch.object(
-                video_module.cv2, "imwrite",
-                side_effect=lambda path, *a, **k: False if path.endswith("best_shot.jpg")
-                else real_imwrite(path, *a, **k)))
+                video_module, "write_image",
+                side_effect=lambda path, *a, **k: False if str(path).endswith("best_shot.jpg")
+                else real_write(path, *a, **k)))
             with self.assertRaises(skisense_errors.OutputError):
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
@@ -322,10 +322,10 @@ class ImageRunOutcomeTest(_HarnessTest):
     def test_annotated_image_write_failure_is_an_output_error(self):
         self.harness.write_image("skier.png")
         backend = FakeBackend(estimate=_scored_pose)
-        real_imwrite = image_module.cv2.imwrite
+        real_write = image_module.write_image
         writer = MagicMock(side_effect=lambda path, *a, **k: False
-                           if path.endswith("image_pose.jpg") else real_imwrite(path, *a, **k))
-        with patch.object(image_module.cv2, "imwrite", writer):
+                           if str(path).endswith("image_pose.jpg") else real_write(path, *a, **k))
+        with patch.object(image_module, "write_image", writer):
             with self.assertRaises(skisense_errors.OutputError):
                 self._run(backend)
         self.assertTrue(backend.closed)
