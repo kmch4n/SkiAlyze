@@ -95,15 +95,28 @@ class BuildLongestTrackPlanTest(unittest.TestCase):
         self.harness = PipelineHarness()
         self.addCleanup(self.harness.cleanup)
 
-    def _plan(self, frames, ratio=0.05):
+    def _plan(self, frames, ratio=0.05, metadata_frames=None):
         tracker = _ScriptedTracker(frames)
+        if metadata_frames is None:
+            metadata_frames = len(frames)
         with self.harness.video(FakeBackend(), frame_count=len(frames),
                                 width=FRAME_W, height=FRAME_H,
                                 create_deepsort_tracker=lambda _device: tracker,
                                 LONGEST_MIN_HEIGHT_RATIO=ratio):
             return video_module.build_longest_track_plan(
-                "clip.mp4", FRAME_W, FRAME_H, len(frames), object(), "cpu", False, "cpu",
+                "clip.mp4", FRAME_W, FRAME_H, metadata_frames, object(), "cpu", False, "cpu",
             )
+
+    def test_coverage_log_uses_decoded_frames_not_metadata(self):
+        # Issue #68: approximate or zero CAP_PROP_FRAME_COUNT must not skew it.
+        for metadata_frames in (0, 3, 100):
+            with self.subTest(metadata_frames=metadata_frames):
+                self.harness.logs.clear()
+                frames = [[_Track(22, TALL)] for _ in range(6)]
+                frames[0] = frames[1] = []
+                self._plan(frames, metadata_frames=metadata_frames)
+                [line] = [log for log in self.harness.logs if "Target track selected" in log]
+                self.assertIn("matched=4/6 decoded frames (66.7%)", line)
 
     def test_plan_follows_the_tall_track_over_a_longer_tiny_one(self):
         frames = [[_Track(6, TINY)] for _ in range(6)]

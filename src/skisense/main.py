@@ -44,7 +44,7 @@ import shutil
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -185,13 +185,6 @@ class TargetTrackPlan:
     def bbox_for_frame(self, frame_number: int) -> Optional[BBox]:
         """Return the selected track bbox for one frame if visible."""
         return self.frame_bboxes.get(frame_number)
-
-
-def visibility_threshold_for(index: int, topology: PoseTopology = MHR_BODY) -> float:
-    """Return the visibility threshold that applies to a landmark index."""
-    if index in topology.leg_indices:
-        return POSE_VISIBILITY_THRESHOLD_LEGS
-    return POSE_VISIBILITY_THRESHOLD
 
 
 def resolve_device(preference: str):
@@ -595,16 +588,33 @@ def run_yolo_detection(yolo_model, frame, yolo_device, yolo_half: bool) -> list[
     return rects
 
 
-def ltrb_to_xywh(ltrb: Tuple[float, ...], width: int, height: int) -> Optional[BBox]:
-    """Convert Deep SORT ltrb coordinates to a clipped xywh bbox."""
-    left, top, right, bottom = ltrb
-    x1 = max(0, min(width, int(round(left))))
-    y1 = max(0, min(height, int(round(top))))
-    x2 = max(0, min(width, int(round(right))))
-    y2 = max(0, min(height, int(round(bottom))))
-    if x2 <= x1 or y2 <= y1:
-        return None
-    return (x1, y1, x2 - x1, y2 - y1)
+@dataclass
+class ScanProgress:
+    """Decoded-frame counter shared with the caller for failure logs (#68)."""
+
+    frames_decoded: int = 0
+
+
+def run_cleanup_steps(
+    steps: List[Tuple[str, Callable[[], object]]],
+    primary_error: Optional[BaseException],
+) -> None:
+    """Attempt every cleanup step even if an earlier one raises (#68).
+
+    Each failure is logged. The primary processing error, when present, is
+    left to propagate unchanged; otherwise the first cleanup failure is
+    raised after every step was attempted.
+    """
+    first_error = None
+    for name, step in steps:
+        try:
+            step()
+        except BaseException as exc:
+            log_message(f"Error: cleanup failed: {name} ({type(exc).__name__}: {exc})")
+            if first_error is None:
+                first_error = exc
+    if primary_error is None and first_error is not None:
+        raise first_error
 
 
 def choose_longest_track(
@@ -645,8 +655,14 @@ def build_longest_track_plan(
     yolo_device,
     yolo_half: bool,
     device_str: str,
+    progress: Optional[ScanProgress] = None,
 ) -> Optional[TargetTrackPlan]:
-    """Pre-scan the video and lock onto the longest visible person track."""
+    """Pre-scan the video and lock onto the longest visible person track.
+
+    ``total_frames`` is the container metadata and only sizes the progress
+    bar. ``progress``, when given, receives the number of decoded frames so
+    the caller can name the failed frame.
+    """
     cap = cv2.VideoCapture(video_path)
     pbar = None
     processing_error = None
@@ -667,6 +683,8 @@ def build_longest_track_plan(
                 break
 
             frame_number += 1
+            if progress is not None:
+                progress.frames_decoded = frame_number
             pbar.update(1)
 
             rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
@@ -720,11 +738,13 @@ def build_longest_track_plan(
         )
         return None
 
-    coverage = selected_stats.frames_matched / max(1, total_frames) * 100
+    # Decoded frames, not CAP_PROP_FRAME_COUNT, which may be approximate (#68).
+    coverage = selected_stats.frames_matched / max(1, frame_number) * 100
     log_message(
         "Target track selected: "
         f"id={selected_stats.track_id}, "
-        f"matched={selected_stats.frames_matched}/{total_frames} ({coverage:.1f}%), "
+        f"matched={selected_stats.frames_matched}/{frame_number} decoded frames "
+        f"({coverage:.1f}%), "
         f"median height={selected_stats.median_matched_height / max(1, height):.1%} of frame"
     )
     return TargetTrackPlan(
@@ -1008,6 +1028,9 @@ def process_video(
     out = None
     output_dir = None
     interrupted = False
+    processing_error = None
+    stage = "setup"
+    scan_progress = ScanProgress()
     current_frame = 0
     frames_written = 0
     best_score = -1
@@ -1128,6 +1151,7 @@ def process_video(
         # The pre-scan defines ``longest`` regardless of zoom (Issue #15).
         if target_mode == "longest":
             log_message("主対象選択: 最長出演 track を事前解析しています")
+            stage = "longest pre-scan"
             target_plan = build_longest_track_plan(
                 video_path,
                 width,
@@ -1137,7 +1161,9 @@ def process_video(
                 yolo_device,
                 yolo_half,
                 DEVICE_STR,
+                progress=scan_progress,
             )
+            stage = "setup"
             if target_plan is None:
                 active_target_mode = "largest"
 
@@ -1172,7 +1198,9 @@ def process_video(
             )
         log_message("処理中...")
 
+        stage = "render loop"
         pbar = tqdm(total=total_frames, desc="Processing", unit="frame")
+        loop_error = None
         try:
             while True:
                 ret, frame = cap.read()
@@ -1246,24 +1274,37 @@ def process_video(
                         break
         except KeyboardInterrupt:
             interrupted = True
+        except BaseException as exc:
+            loop_error = exc
+            raise
         finally:
-            pbar.close()
-    except Exception as exc:
-        if not isinstance(exc, SkiSenseError) and output_dir is not None:
+            run_cleanup_steps([("progress bar", pbar.close)], loop_error)
+    except BaseException as exc:
+        processing_error = exc
+        if (isinstance(exc, Exception) and not isinstance(exc, SkiSenseError)
+                and output_dir is not None):
+            if stage == "longest pre-scan":
+                where = f"in the longest pre-scan at frame {scan_progress.frames_decoded}"
+            elif stage == "render loop":
+                where = f"in the render loop at frame {current_frame}"
+            else:
+                where = "during setup"
             log_message(
-                f"Error: processing failed at frame {current_frame} "
+                f"Error: processing failed {where} "
                 f"({type(exc).__name__}: {exc}); partial outputs kept in {output_dir}"
             )
         raise
     finally:
-        # Release everything exactly once on every path (Issue #24).
-        cap.release()
+        # Release everything exactly once on every path (Issue #24); every
+        # step runs and the processing error stays primary (Issue #68).
+        cleanup_steps = [("capture release", cap.release)]
         if out is not None:
-            out.release()
+            cleanup_steps.append(("writer release", out.release))
         if pose_backend is not None:
-            pose_backend.close()
+            cleanup_steps.append(("pose backend close", pose_backend.close))
         if SHOW_GUI:
-            cv2.destroyAllWindows()
+            cleanup_steps.append(("GUI window close", cv2.destroyAllWindows))
+        run_cleanup_steps(cleanup_steps, processing_error)
 
     if best_frame is not None and best_score > 0:
         if not write_image(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
