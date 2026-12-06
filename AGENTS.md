@@ -277,14 +277,17 @@ settings:
 
 ### Output
 
-Video mode writes to `output/YYYYMMDD_HHMMSS/`:
+Video mode writes to `output/YYYYMMDD_HHMMSS/` (a `_2`, `_3`, ... suffix is
+added when the directory exists, so runs never share one):
 
 - `video_pose.mp4` (`video_pose_fast.mp4` with `--fast`): annotated video
 - `best_shot.jpg`: highest-scoring frame (only saved when a score is positive)
-- `video.mp4`: copy of the input video
+- `video<ext>`: copy of the input video with its lower-cased source extension
+  (`video.mp4` for an `.mp4` source)
 
-Image mode writes `image_pose.jpg` and `image.jpg` to the same layout.
-`compare.py` writes to `output/comparison_YYYYMMDD_HHMMSS/`.
+Image mode writes `image_pose.jpg` and `image<ext>` (for example `image.png`)
+to the same layout. `compare.py` writes to
+`output/comparison_YYYYMMDD_HHMMSS/` with the same collision suffix.
 
 ## Known Issues and Evidence
 

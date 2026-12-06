@@ -1,6 +1,6 @@
 # Input/output and failure semantics
 
-**Status:** Observed as-is, except where a section or row is marked Accepted (§3.1 writer checks, §3.2 run outcomes). **Code:** `main.py`, `image_processor.py`, `pose_comparison.py`, backend constructors and `config.py`.
+**Status:** Observed as-is, except where a section or row is marked Accepted (§1.1 run directories and source copies, §3.1 writer checks, §3.2 run outcomes). **Code:** `main.py`, `image_processor.py`, `pose_comparison.py`, backend constructors and `config.py`.
 
 ## 1. File-system contract
 
@@ -8,14 +8,24 @@
 
 | Mode | Output directory | Files written or copied |
 | --- | --- | --- |
-| Normal video | `output/YYYYMMDD_HHMMSS/` | `video_pose.mp4`, source copied as `video.mp4`, conditional `best_shot.jpg` |
-| Fast video | Same pattern | `video_pose_fast.mp4`, source copied as `video.mp4`, conditional `best_shot.jpg` |
-| Still image | Same pattern | `image_pose.jpg`, source copied as `image.jpg` |
-| Model comparison | `output/comparison_YYYYMMDD_HHMMSS/` | `index.html`, `results.json`, `frame_NNNNNN_comparison.jpg`, `frame_NNNNNN_<model>.jpg` for completed model calls |
+| Normal video | `output/YYYYMMDD_HHMMSS[_N]/` | `video_pose.mp4`, source copied as `video<ext>`, conditional `best_shot.jpg` |
+| Fast video | Same pattern | `video_pose_fast.mp4`, source copied as `video<ext>`, conditional `best_shot.jpg` |
+| Still image | Same pattern | `image_pose.jpg`, source copied as `image<ext>` |
+| Model comparison | `output/comparison_YYYYMMDD_HHMMSS[_N]/` | `index.html`, `results.json`, `frame_NNNNNN_comparison.jpg`, `frame_NNNNNN_<model>.jpg` for completed model calls |
 
-**Accepted and implemented on main (PR #44):** An explicit portrait CLI render uses `video_pose_portrait.mp4` or `video_pose_fast_portrait.mp4` at 720×1280, while retaining the conditional `best_shot.jpg` and legacy source-copy policy. The compatibility and writer-failure rules are in [mobile-video-and-centering.md §4](mobile-video-and-centering.md#4-output-errors-and-limits-mob-03); the table above describes the default source-size behavior.
+**Accepted and implemented on main (PR #44):** An explicit portrait CLI render uses `video_pose_portrait.mp4` or `video_pose_fast_portrait.mp4` at 720×1280, while retaining the conditional `best_shot.jpg`; the source copy follows §1.1. The compatibility and writer-failure rules are in [mobile-video-and-centering.md §4](mobile-video-and-centering.md#4-output-errors-and-limits-mob-03); the table above describes the default source-size behavior.
 
-The timestamp is wall-clock time at **one-second resolution** and does not guarantee uniqueness; repeated or concurrent executions during the same second can reuse the same directory and overwrite files. Inputs can be relative to `input/` or absolute paths; a non-MP4 source video is still copied with the name `video.mp4`, and a non-JPEG source image is still copied as `image.jpg` **without transcoding**. These names can misrepresent actual original file formats.
+### 1.1 Run directories and source copies (OUT-03)
+
+**Accepted ([#27](https://github.com/kmch4n/SkiSense/issues/27)).** *Observed before #27:* the directory name had one-second resolution and was created with `exist_ok=True`, so two runs started in the same second shared a directory and overwrote each other, and the source copy was always named `video.mp4` or `image.jpg` regardless of its real format.
+
+- **Base name.** Video and image runs use `output/YYYYMMDD_HHMMSS/` (local wall-clock time); comparison runs use `output/comparison_YYYYMMDD_HHMMSS/`. The base names are unchanged.
+- **Uniqueness.** If the base directory already exists, the run uses `<base>_2`, then `<base>_3`, and so on. The directory is created atomically with `mkdir(exist_ok=False)`; on `FileExistsError` the next suffix is tried, so concurrent runs can never share a directory and an existing directory is never reused. The first run of a second keeps the unsuffixed legacy name. A directory passed explicitly as `output_dir` to the programmatic comparison API is used as given (`exist_ok=True`) and is outside this rule.
+- **Source copy.** The input is copied byte for byte (no transcoding) as `video<ext>` for video runs and `image<ext>` for image runs, where `<ext>` is the source file's extension lower-cased (`clip.MOV` -> `video.mov`, `skier.png` -> `image.png`, `a.JPG` -> `image.jpg`, `b.jpeg` -> `image.jpeg`). A source without an extension is copied as the bare stem `video` or `image`. `.mp4` videos and `.jpg` images keep the legacy names.
+- **Unchanged.** Annotated outputs (`video_pose*.mp4`, `best_shot.jpg`, `image_pose.jpg`) and the comparison file set keep their names. The default *input* filenames under `input/` are unchanged. The writer-before-copy order (§3.1) and `OutputError` on a failed copy (§3.2) are unchanged.
+- **Limit.** Uniqueness is guaranteed per output root on one file system; the name carries no run identifier beyond the timestamp and suffix.
+
+Inputs can be relative to `input/` or absolute paths.
 
 Video output uses OpenCV `mp4v` with source FPS and dimensions. Best-shot JPEGs and annotated still-image JPEGs request quality 95. No audio stream is copied into the generated MP4 by the frame-based writer. The source-video copy is independent of annotated output.
 

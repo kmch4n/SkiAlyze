@@ -18,7 +18,7 @@ After device resolution, one shared YOLOv8x detector processes each sample and c
 
 ## 3. Model evaluation lifecycle
 
-1. Create `output/comparison_YYYYMMDD_HHMMSS/` (unless an explicit `output_dir` was passed programmatically).
+1. Create `output/comparison_YYYYMMDD_HHMMSS/`, or the first free `_2`, `_3`, ... suffixed name per [output-and-failure-semantics.md §1.1](output-and-failure-semantics.md#11-run-directories-and-source-copies-out-03) (unless an explicit `output_dir` was passed programmatically).
 2. Record input basename, device, selected models, checkpoint identifiers, installed package versions, selection rule and interpretation caveat.
 3. For each selected frame, record a reference-box original column.
 4. For each model **sequentially**, construct one backend, run `backend.estimate(frame, shared_bbox)` over all chosen frames, and capture per-frame elapsed seconds. This uses ROI estimation for YOLO/SAM3D; RTMW3D runs its wholebody model on the full frame and selects by spatial proximity.

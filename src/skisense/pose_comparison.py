@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -16,6 +15,7 @@ from .config import (
     CONFIG_WARNINGS, INPUT_DIR, OUTPUT_DIR, SAM3D_HF_REPO, YOLO_POSE_MODEL,
     YOLO26_POSE_MODEL,
 )
+from .output_paths import create_run_output_dir
 
 
 def frame_indices(total_frames: int, count: int) -> list[int]:
@@ -185,7 +185,7 @@ def compare(
     if not samples:
         raise ValueError("No frames selected")
     if output_dir is None:
-        output_dir = Path(OUTPUT_DIR) / f"comparison_{datetime.now():%Y%m%d_%H%M%S}"
+        output_dir = Path(create_run_output_dir(OUTPUT_DIR, "comparison_"))
     output_dir.mkdir(parents=True, exist_ok=True)
 
     from .main import load_yolo_model, resolve_device, run_yolo_detection
