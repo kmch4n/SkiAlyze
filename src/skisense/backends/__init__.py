@@ -9,17 +9,37 @@ Exposes ``get_backend(...)`` which selects a concrete ``PoseBackend``:
 
 Resolution order is ``get_backend(backend=...)`` (i.e. the ``run.py``
 ``--pose-backend`` flag) first, then ``SKISENSE_POSE_BACKEND`` in
-``.env``, then the built-in default.
+``.env``, then the built-in default. An invalid ``.env`` value raises
+``ConfigurationError`` only when no explicit backend overrides it.
 """
 from typing import Optional
 
+from .. import config as _config
 from ..config import AVAILABLE_POSE_BACKENDS
+from ..errors import ConfigurationError
 from .base import PoseBackend
 
 #: Backend names accepted by ``get_backend`` and ``run.py --pose-backend``.
 #: Defined in ``config.py`` so the env-var validation and the CLI choices
 #: cannot drift apart.
 AVAILABLE_BACKENDS = AVAILABLE_POSE_BACKENDS
+
+
+def env_backend_error(backend: Optional[str] = None) -> Optional[str]:
+    """Return the error text when the env backend would be used but is invalid.
+
+    ``None`` when an explicit backend is given (it bypasses the env value) or
+    when ``SKISENSE_POSE_BACKEND`` is unset or valid. Reads ``config`` at call
+    time.
+    """
+    if backend is not None and backend.strip():
+        return None
+    error = _config.POSE_BACKEND_ERROR
+    if not error:
+        return None
+    return (
+        f"{error}; fix SKISENSE_POSE_BACKEND in .env or pass --pose-backend"
+    )
 
 
 def resolve_backend_name(backend: Optional[str] = None) -> str:
@@ -34,11 +54,14 @@ def resolve_backend_name(backend: Optional[str] = None) -> str:
 
     Raises:
         ValueError: If ``backend`` is not a known backend name.
+        ConfigurationError: If no explicit backend is given and
+            ``SKISENSE_POSE_BACKEND`` is set to an unknown value.
     """
-    from ..config import POSE_BACKEND
-
     if backend is None or not backend.strip():
-        return POSE_BACKEND
+        message = env_backend_error(backend)
+        if message:
+            raise ConfigurationError(message)
+        return _config.POSE_BACKEND
 
     name = backend.strip().lower()
     if name not in AVAILABLE_BACKENDS:
@@ -94,6 +117,7 @@ def get_backend(
 __all__ = [
     "AVAILABLE_BACKENDS",
     "PoseBackend",
+    "env_backend_error",
     "get_backend",
     "resolve_backend_name",
 ]

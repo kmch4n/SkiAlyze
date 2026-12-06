@@ -16,9 +16,10 @@ from .config import (
     POSE_VISIBILITY_THRESHOLD, POSE_VISIBILITY_THRESHOLD_LEGS,
 )
 from ._logging import DEBUG, SuppressStderr
-from .backends import get_backend
+from .backends import env_backend_error, get_backend
 from .output_paths import create_run_output_dir, source_copy_name
 from .errors import (
+    ConfigurationError,
     InputError,
     OutputError,
     ProcessingInterrupted,
@@ -969,6 +970,11 @@ def process_video(
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
         log_message(f"Warning: {warning}")
+    # An invalid SKISENSE_POSE_BACKEND is an error only if it would be used.
+    backend_error = env_backend_error(pose_backend_name)
+    if backend_error:
+        log_message(f"Error: {backend_error}")
+        raise ConfigurationError(backend_error)
     if video_file is None:
         video_file = "video.mp4"
     if target_mode is None:

@@ -187,8 +187,18 @@ YOLO_MODEL = "yolov8x.pt"           # YOLOv8 model file (person detection)
 # ``backends.AVAILABLE_BACKENDS`` and used by ``run.py --pose-backend``,
 # which overrides this value for a single run.
 AVAILABLE_POSE_BACKENDS = ("yolo26", "sam3d", "yolo11")
+_pose_backend_warnings_before = len(CONFIG_WARNINGS)
 POSE_BACKEND = _get_str('SKISENSE_POSE_BACKEND', 'yolo26',
                         valid_options=AVAILABLE_POSE_BACKENDS)
+# Set when SKISENSE_POSE_BACKEND was given but matches no backend. POSE_BACKEND
+# then holds the default so import stays safe; backend resolution raises
+# ConfigurationError with this message when the env value would be used
+# (cli-and-configuration.md §3.1). Import itself never raises or prints.
+# The "; using default" tail of the warning is dropped: no default is used.
+POSE_BACKEND_ERROR: Optional[str] = (
+    CONFIG_WARNINGS[-1].split("; using default", 1)[0]
+    if len(CONFIG_WARNINGS) > _pose_backend_warnings_before else None
+)
 
 # --- SAM 3D Body settings (used when POSE_BACKEND == "sam3d") ---------------
 # Weights are gated on HuggingFace; request access on

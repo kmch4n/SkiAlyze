@@ -11,9 +11,9 @@ from typing import Optional
 
 import cv2
 
-from .backends import get_backend
+from .backends import env_backend_error, get_backend
 from .config import CONFIG_WARNINGS, DEVICE_PREFERENCE, INPUT_DIR, OUTPUT_DIR
-from .errors import InputError, OutputError
+from .errors import ConfigurationError, InputError, OutputError
 from .output_paths import create_run_output_dir, source_copy_name
 from .main import (
     draw_bbox_on_zoomed_frame,
@@ -48,6 +48,11 @@ def process_image(
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
         log_message(f"Warning: {warning}")
+    # An invalid SKISENSE_POSE_BACKEND is an error only if it would be used.
+    backend_error = env_backend_error(pose_backend_name)
+    if backend_error:
+        log_message(f"Error: {backend_error}")
+        raise ConfigurationError(backend_error)
     if image_file is None:
         image_file = "image.jpg"
 

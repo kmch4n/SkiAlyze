@@ -12,6 +12,10 @@ class SkiSenseError(RuntimeError):
     exit_code: int = 1
 
 
+class ConfigurationError(SkiSenseError):
+    """A configuration value that would be used is invalid (Issue #26)."""
+
+
 class InputError(SkiSenseError):
     """The input is missing, unreadable or has invalid metadata."""
 
