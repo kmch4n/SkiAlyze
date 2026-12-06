@@ -15,6 +15,7 @@ from .config import (
     CONFIG_WARNINGS, INPUT_DIR, OUTPUT_DIR, SAM3D_HF_REPO, YOLO_POSE_MODEL,
     YOLO26_POSE_MODEL,
 )
+from .image_io import read_image, write_image
 from .output_paths import create_run_output_dir
 
 
@@ -95,7 +96,7 @@ def draw_pose(frame: np.ndarray, entry: dict[str, Any]) -> np.ndarray:
 def _load_samples(input_path: Path, indices: list[int]):
     """Read requested image or video frames before loading inference models."""
     if input_path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
-        frame = cv2.imread(str(input_path))
+        frame = read_image(input_path)
         if frame is None:
             raise ValueError(f"Could not read image: {input_path}")
         return [(0, frame)]
@@ -259,7 +260,7 @@ def compare(
                         )
                         overlay = draw_pose(frame, entry)
                     filename = f"frame_{index:06d}_{name}.jpg"
-                    cv2.imwrite(str(output_dir / filename), overlay)
+                    write_image(output_dir / filename, overlay)
                     result["overlay"] = filename
                     record["frames"][key]["models"][name] = result
                     rendered[key].append((f"{name} ({elapsed:.2f}s)", overlay))
@@ -287,7 +288,7 @@ def compare(
     sheets = []
     for index, _, bbox in selected:
         filename = f"frame_{index:06d}_comparison.jpg"
-        cv2.imwrite(str(output_dir / filename), _contact_sheet(rendered[str(index)], bbox))
+        write_image(output_dir / filename, _contact_sheet(rendered[str(index)], bbox))
         record["frames"][str(index)]["comparison"] = filename
         sheets.append(filename)
     (output_dir / "results.json").write_text(

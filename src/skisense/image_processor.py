@@ -14,6 +14,7 @@ import cv2
 from .backends import env_backend_error, get_backend
 from .config import CONFIG_WARNINGS, DEVICE_PREFERENCE, INPUT_DIR, OUTPUT_DIR
 from .errors import ConfigurationError, InputError, OutputError
+from .image_io import read_image, write_image
 from .output_paths import create_run_output_dir, source_copy_name
 from .main import (
     draw_bbox_on_zoomed_frame,
@@ -62,7 +63,7 @@ def process_image(
         log_message(f"Error: Input image not found: {image_path}")
         raise InputError(f"Input image not found: {image_path}")
 
-    frame = cv2.imread(image_path)
+    frame = read_image(image_path)
     if frame is None:
         log_message(f"Error: Could not decode image: {image_path}")
         raise InputError(f"Could not decode image: {image_path}")
@@ -152,7 +153,7 @@ def process_image(
             else:
                 log_message("骨格推定に失敗しました。bbox のみ描画します。")
 
-        if not cv2.imwrite(output_image_path, output_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+        if not write_image(output_image_path, output_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
             log_message(f"Error: could not write the annotated image: {output_image_path}")
             raise OutputError(f"Could not write the annotated image: {output_image_path}")
     finally:

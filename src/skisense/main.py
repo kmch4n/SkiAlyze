@@ -17,6 +17,7 @@ from .config import (
 )
 from ._logging import DEBUG, SuppressStderr
 from .backends import env_backend_error, get_backend
+from .image_io import write_image
 from .output_paths import create_run_output_dir, source_copy_name
 from .errors import (
     ConfigurationError,
@@ -1265,7 +1266,7 @@ def process_video(
             cv2.destroyAllWindows()
 
     if best_frame is not None and best_score > 0:
-        if not cv2.imwrite(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+        if not write_image(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
             log_message(f"Error: could not write the best shot: {best_shot_path}")
             raise OutputError(f"Could not write the best shot: {best_shot_path}")
         log_message(f"ベストショット: フレーム {best_frame_number} (スコア: {best_score}/100)")

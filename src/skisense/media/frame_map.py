@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 import cv2
+import numpy as np
 
 from . import CORRUPT_MEDIA, MediaRejected
 
@@ -191,7 +192,9 @@ def validate_frame_map(
                 CORRUPT_MEDIA, "A preparation frame does not match its digest."
             )
 
-        image = cv2.imread(str(target))
+        # Decode the bytes already read: cv2.imread fails on non-ASCII
+        # Windows paths (#59).
+        image = cv2.imdecode(np.frombuffer(payload, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise MediaRejected(CORRUPT_MEDIA, "A preparation frame cannot be decoded.")
         if (image.shape[1], image.shape[0]) != (
