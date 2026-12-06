@@ -16,14 +16,14 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; `longest` still runs the YOLOv8x + Deep SORT pre-scan |
 | `--high` | False. **Deprecated, no effect** (§1.1) | Video-only; still rejected with `--image` and `--fast`; [#4](https://github.com/kmch4n/SkiSense/issues/4) |
 | `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
-| `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; constructor errors still possible |
+| `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; an explicit value bypasses an invalid `.env` backend (§3.1); constructor errors still possible |
 
 Argument combinations forbidden by the CLI are rejected with `argparse.parser.error` (exit code 2). Run outcomes map to exit codes as specified in [output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) ([#24](https://github.com/kmch4n/SkiSense/issues/24)):
 
 | Exit | Outcome |
 | --- | --- |
 | 0 | Completed |
-| 1 | Invalid input, unsupported mode, output failure, or an unexpected error (with traceback) |
+| 1 | Invalid input, invalid configuration (an unusable `SKISENSE_POSE_BACKEND`, §3.1), unsupported mode, output failure, or an unexpected error (with traceback) |
 | 2 | Invalid CLI arguments (argparse) |
 | 130 | Interrupted (GUI `q` or Ctrl+C) |
 
@@ -62,7 +62,7 @@ python compare.py input_file [--models sam3d,yolo11,yolo26,rtmw3d] [--frames 30,
 
 `config.py` derives `PROJECT_ROOT` from `Path(__file__).resolve().parents[2]`, then calls `load_dotenv` on `<root>/.env`. Existing process environment variables have precedence over `.env` by the default `python-dotenv` behavior. Settings are parsed **once on module import**, not refreshed dynamically.
 
-Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (trimmed and lowercased) > parsed `SKISENSE_POSE_BACKEND` > `yolo26`. Empty explicit names fall back to config; invalid explicit names raise `ValueError`. An invalid environment backend value uses `yolo26` and records a warning (§3.1).
+Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (trimmed and lowercased) > parsed `SKISENSE_POSE_BACKEND` > `yolo26`. Empty explicit names fall back to config; invalid explicit names raise `ValueError`. An invalid environment backend value records a warning and uses `yolo26` as the stored default, but it is a `ConfigurationError` whenever it would actually be used, that is, when no explicit backend is given (§3.1).
 
 ### 3.1 Value parsing and diagnostics (CFG-01)
 
@@ -73,12 +73,19 @@ Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (
 | Unset, or empty / whitespace-only (`KEY=`) | Default | None; treated as unset |
 | Boolean | Trimmed, case-insensitive. `true`, `1`, `yes`, `on` → true; `false`, `0`, `no`, `off` → false | Any other value uses the setting's **default** (not `false`) and records a warning |
 | Integer / float | Trimmed, then parsed | A value that does not parse, is non-finite (`nan`, `inf`) or lies outside the allowed range uses the default (no clamping) and records a warning |
-| Enum (a setting with a fixed option list: `SKISENSE_DEVICE`, `SKISENSE_TARGET_SELECTION_MODE`, `SKISENSE_POSE_BACKEND`, `SKISENSE_SAM3D_HF_REPO`) | Trimmed and matched case-insensitively; the canonical lowercase option is stored (`CUDA` → `cuda`) | An unknown value (for example `SKISENSE_POSE_BACKEND=sam3`) uses the default and records a warning |
+| Enum (a setting with a fixed option list: `SKISENSE_DEVICE`, `SKISENSE_TARGET_SELECTION_MODE`, `SKISENSE_POSE_BACKEND`, `SKISENSE_SAM3D_HF_REPO`) | Trimmed and matched case-insensitively; the canonical lowercase option is stored (`CUDA` → `cuda`) | An unknown value (for example `SKISENSE_POSE_BACKEND=sam3`) uses the default and records a warning; for `SKISENSE_POSE_BACKEND` it is additionally an error when used (below) |
 | Free-form string (`SKISENSE_YOLO_POSE_MODEL`, `SKISENSE_YOLO26_POSE_MODEL`) | Used as given | Not validated |
 
 Every warning names the key, the raw value, the expected values or allowed range, and the default used. `config.py` collects them in the module-level list `CONFIG_WARNINGS: list[str]`, in the order the settings are parsed; it prints nothing at import. Each run entry — `process_video`, `process_image` and `compare()` — logs every collected warning once at its start, before input validation, with the `Warning:` prefix. These lines are emitted whether or not `SKISENSE_DEBUG` is set, because `log_message` and the comparison `print` are not gated by it. The video and image runs also log the effective device preference, and the video run logs whether zoom is enabled, next to the already logged pose backend, resolved device and target mode in the component banner.
 
-An invalid `SKISENSE_POSE_BACKEND` is a warning, not an error, in this change. Whether it should become a hard error, like the CLI flag, is an **open owner decision** tracked in [#26](https://github.com/kmch4n/SkiSense/issues/26).
+**Invalid `SKISENSE_POSE_BACKEND` (owner decision, [#26](https://github.com/kmch4n/SkiSense/issues/26)): it is an error when that value would actually be used.** A silent change of backend alters score semantics, so a set but unknown value is not replaced by `yolo26` at run time.
+
+- `config.py` still keeps `POSE_BACKEND = yolo26` and the warning in `CONFIG_WARNINGS`, so import stays safe, and additionally stores the same message without its `; using default yolo26` tail in `POSE_BACKEND_ERROR: Optional[str]` (`None` when the variable is unset, blank or valid).
+- **Used** means no explicit backend is given (`None` or blank): `run.py` without `--pose-backend`, or `process_video` / `process_image` / `get_backend` / `resolve_backend_name` without a backend argument. In that case `process_video` and `process_image` log `Error: <message>; fix SKISENSE_POSE_BACKEND in .env or pass --pose-backend` right after the warning lines and **before** input validation or any model loading, then raise `ConfigurationError` (exit code 1, no traceback from `run.py`). `resolve_backend_name` / `get_backend` raise the same `ConfigurationError` for direct callers.
+- An **explicit valid** backend (CLI `--pose-backend` or a programmatic argument) bypasses the env value: the run proceeds and only the warning is logged. An explicit invalid name still raises `ValueError`.
+- `compare()` always takes explicit models and is unaffected (warning only).
+
+**Observed before this decision (PR #49):** an invalid `SKISENSE_POSE_BACKEND` only warned and the run used `yolo26`.
 
 **Compatibility.** These are public behavior changes. A misspelled boolean such as `SKISENSE_ZOOM_ENABLED=ture` previously disabled zoom; it now keeps the default `true` and warns. `SKISENSE_DEVICE=CUDA` and `SKISENSE_TARGET_SELECTION_MODE=Largest` were previously ignored and are now honored. An empty free-form model filename (`SKISENSE_YOLO_POSE_MODEL=`) now uses the default filename instead of an empty string. Valid lowercase values parse exactly as before.
 

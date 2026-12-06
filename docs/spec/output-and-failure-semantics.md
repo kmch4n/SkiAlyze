@@ -82,6 +82,7 @@ Exceptions live in `src/skisense/errors.py`. Each class carries the `exit_code` 
 | Class | Meaning | `exit_code` |
 | --- | --- | --- |
 | `SkiSenseError(RuntimeError)` | Base class for expected, reported failures | 1 |
+| `ConfigurationError` | A configuration value that would be used is invalid; currently an unknown `SKISENSE_POSE_BACKEND` with no explicit backend ([cli-and-configuration §3.1](cli-and-configuration.md#31-value-parsing-and-diagnostics-cfg-01)). Raised before input validation and model loading | 1 |
 | `InputError` | The input file is missing, cannot be opened or decoded, or has invalid metadata (FPS not finite or ≤ 0, width or height ≤ 0) | 1 |
 | `UnsupportedModeError` | The selected backend cannot run the requested mode (for example `--fast` without `estimate_full_frame`) | 1 |
 | `OutputError` | An expected output could not be written: the input copy, the annotated image, `best_shot.jpg` | 1 |
@@ -91,6 +92,7 @@ Exceptions live in `src/skisense/errors.py`. Each class carries the `exit_code` 
 | Outcome | When | Outputs | Log | Result |
 | --- | --- | --- | --- | --- |
 | Completed | All frames processed and all expected outputs verified | Complete | `出力先` and `処理が完了しました` | Returns normally; exit 0 |
+| Invalid configuration | Detected right after the config warnings, **before** input validation and model loading | None created | `Error:` with the message and a fix hint | `ConfigurationError`; exit 1 |
 | Invalid input | Detected **before** the pose backend is constructed; no model is loaded | None created | `Error:` with the path and reason | `InputError`; exit 1 |
 | Unsupported mode | Detected right after backend construction, before the output directory exists | None created | `Error:` | `UnsupportedModeError`; exit 1 |
 | Output failure | Writer open/finalize (§3.1), input copy, still image or best-shot `imwrite` returns `False` | Whatever was written is kept | `Error:` with the path | `OutputError` / `VideoOutputError`; exit 1 |

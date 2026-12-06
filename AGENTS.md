@@ -13,7 +13,7 @@ visualization and quantitative feedback, not full automatic judging.
 The runtime stack is YOLOv8x for person detection, Deep SORT for
 tracking, and a selectable pose backend. The backend is chosen via
 `run.py --pose-backend` (per run) or `SKISENSE_POSE_BACKEND` (persistent
-default):
+default; an unknown value is a `ConfigurationError` unless `--pose-backend` is given):
 
 - **YOLO26-Pose** (`yolo26`, default): 2D COCO-17, CPU/MPS/CUDA.
 - **SAM 3D Body** (`sam3d`): 3D MHR-21, CUDA required.

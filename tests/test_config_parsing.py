@@ -12,7 +12,6 @@ import unittest
 from typing import Dict
 from unittest.mock import patch
 
-from src.skisense.backends import resolve_backend_name
 from tests.fakes import FakeBackend, PipelineHarness, image_module, video_module
 
 config = importlib.import_module("src.skisense.config")
@@ -203,8 +202,9 @@ class ModuleSettingsTest(unittest.TestCase):
             "SKISENSE_POSE_BACKEND",
             "SKISENSE_ZOOM_ENABLED",
         ])
-        # An invalid environment backend is a warning, not an error (owner decision open).
-        self.assertEqual(resolve_backend_name(None), "yolo26")
+        # It stays a warning here; using it is an error (tests/test_backend_config_error.py).
+        self.assertEqual(cfg.POSE_BACKEND, "yolo26")
+        self.assertIsNotNone(cfg.POSE_BACKEND_ERROR)
 
     def test_empty_values_are_treated_as_unset(self):
         cfg = self._load(SKISENSE_DEBUG="", SKISENSE_ZOOM_ENABLED="  ",
