@@ -1043,14 +1043,17 @@ def process_video(
 
         if fast_mode and target_mode == "longest":
             log_message("  - Deep SORT: first-pass target selection")
-            log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
         elif fast_mode:
             log_message("  - Deep SORT: disabled (fast mode)")
-            log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
         elif DEVICE_STR == "cuda":
             log_message("  - Deep SORT: CUDA GPU")
         else:
             log_message("  - Deep SORT: CPU" + (" (MPS not supported)" if DEVICE_STR == "mps" else ""))
+        if fast_mode:
+            log_message("  - Fast mode: full-frame pose, per-frame ROI step skipped")
+            # Strategy label (video-processing.md §5.1, Issue #16).
+            strategy = getattr(pose_backend, "full_frame_strategy", "unspecified")
+            log_message(f"  - Full-frame strategy: {strategy}")
 
         log_message(f"  - Pose: {pose_backend.display_name}")
         log_message(f"  - Target selection: {target_mode}")
@@ -1064,6 +1067,12 @@ def process_video(
                 "run without --fast or choose another --pose-backend."
             )
             raise UnsupportedModeError("Selected pose backend does not support fast mode")
+        if fast_mode and not getattr(pose_backend, "full_frame_multi_person", True):
+            log_message(
+                f"Warning: {pose_backend.display_name} fast mode estimates one person "
+                "from the whole image; multi-person scenes are unsupported. Run "
+                "without --fast for per-person detection (Issue #16)."
+            )
 
         output_dir = create_run_output_dir(OUTPUT_DIR)
 

@@ -1,6 +1,6 @@
 # Pose backends and data contracts
 
-**Status:** Observed as-is. **Code:** `src/skisense/backends/`, `pose_topology.py`, `pose_analyzer.py`, `preprocessing.py`.
+**Status:** Observed as-is, except where a section is marked Accepted. **Code:** `src/skisense/backends/`, `pose_topology.py`, `pose_analyzer.py`, `preprocessing.py`.
 
 ## 1. Supported engines and selection
 
@@ -40,13 +40,13 @@ Both regular concrete classes also implement `estimate_full_frame(frame) -> list
 }
 ```
 
-The backend's `estimate` returns `(None, None)` when it cannot produce a usable person/analysis. `analysis` has the schema in [pose-scoring.md](pose-scoring.md). The entry's `bbox` is **not** the same as `detection_bbox` in ROI mode. In full-frame YOLO mode `bbox=(0,0,frame_width,frame_height)` and `detection_bbox` is a per-person box; SAM3D's fast path uses the model-provided box as both. Consumers must use the correct key for scoring, target association or rendering.
+The backend's `estimate` returns `(None, None)` when it cannot produce a usable person/analysis. `analysis` has the schema in [pose-scoring.md](pose-scoring.md). The entry's `bbox` is **not** the same as `detection_bbox` in ROI mode. In full-frame YOLO mode `bbox=(0,0,frame_width,frame_height)` and `detection_bbox` is a per-person box; SAM3D's fast path uses one keypoint-derived box as both and sets `bbox_source = "keypoints"` (§5.1). Consumers must use the correct key for scoring, target association or rendering.
 
 Landmarks use normalized **padded-ROI** `x/y`, not absolute frame pixels. Compute frame pixels as `bbox.x + landmark.x*bbox.w` and similarly for y. Visibility is a YOLO per-keypoint model score or a SAM3D **synthetic placeholder**, not a calibrated cross-backend probability. SAM3D landmark shims additionally expose `x3d/y3d/z3d` and a `z` depth alias; YOLO shims have `z=0`. Full-frame YOLO entries can also carry `confidence` (detected-person confidence).
 
 ### SAM3D-only entry fields
 
-Normal ROI inference additionally attaches `joints_3d`, `mesh_vertices`, `mhr_params` (`body_pose`, `shape`, `scale`) and `camera_params` (`focal_length`, `translation`) from the upstream output. Fast inference attaches `joints_3d` and `mesh_vertices`, **not** the parameter dictionaries. These extras are kept in memory: `run.py` does not serialize a mesh or 3D angle file. Compare export serializes available `joints_3d` only.
+Normal ROI inference additionally attaches `joints_3d`, `mesh_vertices`, `mhr_params` (`body_pose`, `shape`, `scale`) and `camera_params` (`focal_length`, `translation`) from the upstream output. Fast inference attaches `joints_3d`, `mesh_vertices` and `bbox_source`, **not** the parameter dictionaries. These extras are kept in memory: `run.py` does not serialize a mesh or 3D angle file. Compare export serializes available `joints_3d` only.
 
 ## 3. Topology contract
 
@@ -78,7 +78,7 @@ Normal ROI inference additionally attaches `joints_3d`, `mesh_vertices`, `mhr_pa
 6. If flip TTA is enabled, run one more inference on a horizontally flipped ROI, swap left/right indices, invert x, and independently retain the more visible landmark at each index. This **does not** enforce a physically coherent set of joints.
 7. Analyze 2D skeleton and return the padded ROI entry with original `detection_bbox`.
 
-`estimate_full_frame` instead performs one YOLO-Pose call over the entire frame and emits all analysable people, each with normalized full-frame coordinates and a detector bbox. **Full-frame YOLO path does not apply ROI CLAHE or flip TTA**. Missing or degenerate pose boxes can fall back to a full-frame bbox.
+`estimate_full_frame` instead performs one YOLO-Pose call over the entire frame and emits all analysable people, each with normalized full-frame coordinates and a detector bbox (`full_frame_strategy = "full-frame multi-person pose detection"`, `full_frame_multi_person = True`; [video-processing.md §5.1](video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)). **Full-frame YOLO path does not apply ROI CLAHE or flip TTA**. Missing or degenerate pose boxes can fall back to a full-frame bbox.
 
 Weight handling: first look for `models/<pose checkpoint>`. If absent, move a same-named checkpoint found in the process working directory or temporarily change `os.getcwd()` to `models/` to trigger Ultralytics download. This global working-directory mutation is not thread-safe. Closing the backend drops its model reference; it does not guarantee immediate GPU memory reclamation.
 
@@ -88,7 +88,20 @@ Weight handling: first look for `models/<pose checkpoint>`. If absent, move a sa
 
 In ROI mode, SkiSense still passes the **entire RGB frame**, plus a **single padded `xyxy` box**, to the estimator. It converts the first result's projected 2D joints to padded-ROI normalized `x/y` and first 63 MHR joints to camera-space 3D; unsupported/unused hand slots receive visibility 0.0, used joints receive visibility 1.0. It requires 2D and 3D arrays with at least 63 rows. It then scores with the MHR topology.
 
-In full-frame mode, no box or detector is supplied. This must **not** be described as multi-person detection: the current upstream fallback can operate on the whole image as one box ([#16](https://github.com/kmch4n/SkiSense/issues/16)). The code processes whatever upstream `bbox` items are returned. Changes to this behavior require a new detection/association specification and GPU integration evidence.
+In full-frame mode (`--fast`), no box or detector is supplied, so the upstream estimator infers from a single image-sized box `[0, 0, width, height]`. This is a **single-person whole-image mode**, not multi-person detection ([video-processing.md §5.1](video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04), [#16](https://github.com/kmch4n/SkiSense/issues/16)). Every person upstream returns is processed (normally one); the box of each entry comes from its keypoints (§5.1), never from the upstream `bbox`. The class attributes are `full_frame_strategy = "whole-image single-person box (no person detector; use single-person clips)"` and `full_frame_multi_person = False`. Supplying real person boxes in this path requires a new detection/association specification and GPU integration evidence.
+
+### 5.1 Full-frame keypoint box (VID-04)
+
+**Status:** Accepted ([#16](https://github.com/kmch4n/SkiSense/issues/16)). For each upstream person in `estimate_full_frame`:
+
+1. Read `pred_keypoints_2d` (full-frame pixels), the same array `_build_landmarks` uses. Consider only the joints SkiSense consumes: the `MHR_BODY` indices and connection endpoints within the first 63 joints, which are the joints with visibility 1.0 (§5).
+2. A joint is **usable** when both coordinates are finite and it lies inside the frame, `0 ≤ x ≤ W` and `0 ≤ y ≤ H`. With fewer than 2 usable joints, or when the person has no 2D/3D keypoint array of at least 63 rows, the person produces no entry.
+3. Take the usable joints' extent `[x_min, x_max] × [y_min, y_max]`, expand it by `KEYPOINT_BBOX_MARGIN = 0.1` of the extent width on the left and right and of the extent height on the top and bottom, clip to the frame, and round outward to integers: `px = floor(max(0, x_min − m_x))`, `x2 = ceil(min(W, x_max + m_x))`, `pw = x2 − px`, likewise for `y`. When `pw ≤ 0` or `ph ≤ 0`, the person produces no entry.
+4. The entry's `bbox` and `detection_bbox` are both `(px, py, pw, ph)`, and `bbox_source = "keypoints"`. Landmarks are normalised to this box (`(x − px) / pw`, `(y − py) / ph`); joints outside it, including unusable joints, keep their out-of-range normalised value. `analyze_ski_pose` receives `pw`, `ph`. The entry also carries `joints_3d` and `mesh_vertices`, as before.
+
+The margin leaves room for the head, hands and skis beyond the outermost joints, so the box approximates a detector box and the `longest` IoU match of [video-processing.md §3.1](video-processing.md#31-target-selection-contract) stays meaningful. ROI-mode entries do not carry `bbox_source`.
+
+**Observed before #16 (`main@2dd88fc` and earlier):** the entry copied the upstream `bbox`, which is the whole image in this path, and skipped a person without one.
 
 Model-based 3D coordinates are inferred from a single RGB image, not directly measured. SAM3D exposes no per-joint visibility probability through this integration: the fixed 1.0 visibility of used points means both configured thresholds have no practical filtering effect for those joints, including when they are occluded.
 

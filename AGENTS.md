@@ -80,7 +80,8 @@ python run.py skier.jpg --image
 python run.py --high
 
 # Fast mode: skip per-frame YOLOv8 + Deep SORT and run the backend on the
-# full frame. Under sam3d there is no person detection (Issue #16).
+# full frame. Under sam3d it is a single-person whole-image mode with no
+# person detector; the bbox comes from the keypoints (Issue #16).
 python run.py --fast
 
 # Main-target selection for zoom (default: longest)
@@ -303,7 +304,7 @@ The current as-is behavior and pending validation are described in
 `docs/spec/verification-matrix.md`.
 
 - `--high` is deprecated and has no effect; it only logs a warning ([#4](https://github.com/kmch4n/SkiSense/issues/4), `docs/spec/cli-and-configuration.md` §1.1).
-- `--fast --pose-backend sam3d` has no internal person detector and uses an upstream whole-image fallback ([#16](https://github.com/kmch4n/SkiSense/issues/16)).
+- `--fast --pose-backend sam3d` is a deliberately constrained single-person whole-image mode: no person detector, a keypoint-derived bbox, and a logged warning that multi-person scenes are unsupported ([#16](https://github.com/kmch4n/SkiSense/issues/16), `docs/spec/video-processing.md` §5.1).
 - Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with PR #20. Verify coverage, not issue state.
 
 No source inspection, static CI job or mocked unit test proves skiing-form accuracy, SAM3D Windows/CUDA installation compatibility or real-video performance.

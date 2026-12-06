@@ -8,8 +8,11 @@ The Meta repository ships as a regular Python package (``sam_3d_body``)
 plus a HuggingFace-hosted checkpoint. ``setup_sam_3d_body`` returns a
 ``SAM3DBodyEstimator`` whose ``process_one_image`` accepts a full BGR/RGB
 frame plus optional pre-computed bboxes. SkiSense relies on YOLOv8x +
-Deep SORT for detection/tracking and feeds bboxes here per-frame.
+Deep SORT for detection/tracking and feeds bboxes here per-frame. Fast
+mode (``estimate_full_frame``) supplies no box, so it is a single-person
+whole-image mode (docs/spec/video-processing.md §5.1, Issue #16).
 """
+import math
 import os
 import sys
 from typing import List, Optional, Tuple
@@ -32,6 +35,64 @@ from ..config import (
 from ..pose_analyzer import analyze_ski_pose
 from ..pose_topology import MHR_BODY
 from .base import PoseBackend
+
+#: Fraction of the keypoint extent added on each side of the fast-mode
+#: person box (docs/spec/pose-backends-and-data-contracts.md §5.1).
+KEYPOINT_BBOX_MARGIN = 0.1
+
+
+def _used_mhr_indices() -> List[int]:
+    """Return the MHR joint indices SkiSense consumes (visibility 1.0)."""
+    used = set(MHR_BODY.indices.values())
+    for a, b in MHR_BODY.connections:
+        used.add(a)
+        used.add(b)
+    return sorted(i for i in used if i < MHR_BODY.num_landmarks)
+
+
+def keypoint_bbox(
+    kp2d,
+    frame_w: int,
+    frame_h: int,
+    margin: float = KEYPOINT_BBOX_MARGIN,
+) -> Optional[Tuple[int, int, int, int]]:
+    """Derive an ``(x, y, w, h)`` person box from projected 2D keypoints.
+
+    Only consumed MHR joints that are finite and inside the frame count.
+    Their extent is expanded by ``margin`` of its width/height on each
+    side, clipped to the frame and rounded outward. Returns ``None`` with
+    fewer than 2 usable joints or an empty box.
+    """
+    if kp2d is None:
+        return None
+    points = np.asarray(kp2d, dtype=np.float64)
+    if (
+        points.ndim != 2
+        or points.shape[0] < MHR_BODY.num_landmarks
+        or points.shape[1] < 2
+    ):
+        return None
+    xy = points[_used_mhr_indices(), :2]
+    usable = (
+        np.isfinite(xy).all(axis=1)
+        & (xy[:, 0] >= 0) & (xy[:, 0] <= frame_w)
+        & (xy[:, 1] >= 0) & (xy[:, 1] <= frame_h)
+    )
+    xy = xy[usable]
+    if xy.shape[0] < 2:
+        return None
+    x_min, y_min = xy.min(axis=0)
+    x_max, y_max = xy.max(axis=0)
+    margin_x = (x_max - x_min) * margin
+    margin_y = (y_max - y_min) * margin
+    px = int(math.floor(max(0.0, x_min - margin_x)))
+    py = int(math.floor(max(0.0, y_min - margin_y)))
+    x2 = int(math.ceil(min(float(frame_w), x_max + margin_x)))
+    y2 = int(math.ceil(min(float(frame_h), y_max + margin_y)))
+    pw, ph = x2 - px, y2 - py
+    if pw <= 0 or ph <= 0:
+        return None
+    return px, py, pw, ph
 
 
 class _MhrLandmark:
@@ -86,6 +147,11 @@ class Sam3dBackend(PoseBackend):
 
     topology = MHR_BODY
     display_name = "SAM 3D Body (MHR-21)"
+    # Fast-mode strategy, logged by ``process_video`` (video-processing.md §5.1).
+    full_frame_strategy = (
+        "whole-image single-person box (no person detector; use single-person clips)"
+    )
+    full_frame_multi_person = False
 
     def __init__(self, device=None, use_gpu: bool = False, device_str: str = "cpu"):
         self._device = device
@@ -207,11 +273,13 @@ class Sam3dBackend(PoseBackend):
         return entry, analysis
 
     def estimate_full_frame(self, frame) -> List[Tuple[dict, dict]]:
-        """Run SAM 3D Body on the full frame using its bundled detector.
+        """Run SAM 3D Body on the whole frame without a person detector.
 
-        Used by ``--fast`` mode. Each detected person is mapped onto the
-        same entry schema as ``estimate`` so existing drawing helpers
-        remain reusable.
+        Used by ``--fast`` mode. No box is supplied, so upstream infers from
+        one image-sized box and normally returns a single person (Issue
+        #16). Each returned person's ``bbox``/``detection_bbox`` is derived
+        from its projected keypoints, never from the image bounds
+        (docs/spec/pose-backends-and-data-contracts.md §5.1).
         """
         frame_h, frame_w = frame.shape[:2]
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -227,16 +295,12 @@ class Sam3dBackend(PoseBackend):
 
         results: List[Tuple[dict, dict]] = []
         for person in outputs:
-            sam3d_bbox = person.get("bbox")
-            if sam3d_bbox is None:
+            # Upstream's ``bbox`` is the whole image here; do not report it
+            # as a person box.
+            box = keypoint_bbox(person.get("pred_keypoints_2d"), frame_w, frame_h)
+            if box is None:
                 continue
-            x1, y1, x2, y2 = (float(v) for v in sam3d_bbox[:4])
-            px = max(0, int(x1))
-            py = max(0, int(y1))
-            pw = min(frame_w, int(x2)) - px
-            ph = min(frame_h, int(y2)) - py
-            if pw <= 0 or ph <= 0:
-                continue
+            px, py, pw, ph = box
 
             landmarks = self._build_landmarks(person, px, py, pw, ph)
             if landmarks is None:
@@ -257,6 +321,7 @@ class Sam3dBackend(PoseBackend):
                 "landmarks": landmarks,
                 "bbox": (px, py, pw, ph),
                 "detection_bbox": (px, py, pw, ph),
+                "bbox_source": "keypoints",
                 "torso_center": analysis.get("torso_center"),
                 "shoulder_center": analysis.get("shoulder_center"),
                 "hip_center": analysis.get("hip_center"),
@@ -310,10 +375,7 @@ class Sam3dBackend(PoseBackend):
         # SkiSense, and the hand decoder is off; marking them invisible
         # keeps the drawing helpers from sprinkling stray red dots over
         # the skier's hands.
-        used_indices = set(MHR_BODY.indices.values())
-        for a, b in MHR_BODY.connections:
-            used_indices.add(a)
-            used_indices.add(b)
+        used_indices = set(_used_mhr_indices())
 
         landmarks: List[_MhrLandmark] = []
         for i in range(n_required):

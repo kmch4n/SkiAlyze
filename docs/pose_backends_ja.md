@@ -25,7 +25,7 @@ SKISENSE_POSE_BACKEND=yolo26   # 必要に応じて yolo11 または sam3d に�
 選択されたエンジンは起動時バナーの `- Pose:` 行に出力されるため、長時間の
 処理を始める前に有効なモデルを確認できる。
 
-通常動画モードではYOLOv8xで人物検出し、必要に応じてDeep SORTで対象を選び、選択バックエンドで姿勢を推定する。`--fast`は別経路であり、YOLO系は複数人の全画面推定に対応する一方、SAM3Dは検出器を無効化しているため全画面単一bboxへのフォールバックになる（[Issue #16](https://github.com/kmch4n/SkiSense/issues/16)）。`--high`は非推奨で効果がなく、警告を出すだけである（[#4](https://github.com/kmch4n/SkiSense/issues/4)）。`--target-mode`で選ばれる人物は、ズームの有無で変わらない（[#15](https://github.com/kmch4n/SkiSense/issues/15)）。各エンジンのトポロジは`pose_topology.py`で宣言される。
+通常動画モードではYOLOv8xで人物検出し、必要に応じてDeep SORTで対象を選び、選択バックエンドで姿勢を推定する。`--fast`は別経路であり、YOLO系は全画面から複数人を推定する。SAM3Dはこのモードで人物検出器を使わず、画像全体から1人を推定する「単一人物モード」として動く。描画するbboxは推定したキーポイントの範囲から作り、複数人の場面には対応しないという警告をログに出す。1人だけが映る動画に限って使い、複数人が映る場面では通常モードを使う（[Issue #16](https://github.com/kmch4n/SkiSense/issues/16)、[仕様 §5.1](spec/video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)）。`--high`は非推奨で効果がなく、警告を出すだけである（[#4](https://github.com/kmch4n/SkiSense/issues/4)）。`--target-mode`で選ばれる人物は、ズームの有無で変わらない（[#15](https://github.com/kmch4n/SkiSense/issues/15)）。各エンジンのトポロジは`pose_topology.py`で宣言される。
 
 ## 比較表
 
