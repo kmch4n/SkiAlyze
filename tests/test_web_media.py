@@ -7,6 +7,8 @@ import io
 import json
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from dataclasses import replace
 from fractions import Fraction
@@ -685,6 +687,79 @@ class FrameMapTest(unittest.TestCase):
             with self.subTest(payload=payload):
                 path.write_text(payload + "\n", encoding="utf-8")
                 assert_rejected(self, "CORRUPT_MEDIA", read_frame_map, path)
+
+
+class _SlowStderr:
+    """stderr stand-in whose last ``readline`` returns EOF a little late."""
+
+    def __init__(self, killed, session_ref):
+        self._killed = killed
+        self._session_ref = session_ref
+        self.closed = False
+        self.reader_alive_at_close = None
+
+    def readline(self):
+        if self.closed:
+            raise ValueError("readline of closed file")
+        self._killed.wait(5)
+        time.sleep(0.2)             # still inside readline after kill()
+        if self.closed:
+            raise ValueError("readline of closed file")
+        return b""
+
+    def close(self):
+        self.reader_alive_at_close = self._session_ref[0]._reader.is_alive()
+        self.closed = True
+
+
+class _KillableProcess:
+    def __init__(self, stderr, killed):
+        self.stdout = io.BytesIO()
+        self.stderr = stderr
+        self._killed = killed
+
+    def poll(self):
+        return None if not self._killed.is_set() else -9
+
+    def kill(self):
+        self._killed.set()
+
+    def wait(self):
+        return -9
+
+
+class DecodeAbortTest(unittest.TestCase):
+    """Abort joins the stderr drain thread before closing stderr (#55)."""
+
+    def test_abort_closes_stderr_only_after_the_drain_thread_exits(self):
+        killed = threading.Event()
+        ref = []
+        stderr = _SlowStderr(killed, ref)
+        session = object.__new__(_DecodeSession)
+        ref.append(session)
+        session._stderr_chunks = []
+        session._process = _KillableProcess(stderr, killed)
+        errors = []
+        session._reader = threading.Thread(
+            target=lambda: errors.extend(_capture(session._drain)), daemon=True)
+        session._reader.start()
+
+        session.abort()
+
+        self.assertTrue(killed.is_set())
+        self.assertTrue(session._process.stdout.closed)
+        self.assertTrue(stderr.closed)
+        self.assertIs(stderr.reader_alive_at_close, False)
+        self.assertEqual(errors, [])
+
+
+def _capture(func):
+    """Run ``func`` and return the exceptions it raised (thread helper)."""
+    try:
+        func()
+    except Exception as exc:  # noqa: BLE001 - recorded for the assertion
+        return [exc]
+    return []
 
 
 class FfmpegFixtureTest(unittest.TestCase):

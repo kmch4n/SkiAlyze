@@ -300,14 +300,21 @@ class _DecodeSession:
         return [int(m.group(2)) for m in _SHOWINFO_RE.finditer(stderr_text)]
 
     def abort(self) -> None:
-        """Stop the pass without inspecting its result."""
+        """Stop the pass without inspecting its result.
+
+        stderr is closed only after the drain thread has exited: closing it
+        while ``_drain`` is inside ``readline`` raises in that thread (#55).
+        """
         if self._process.poll() is None:
             self._process.kill()
-        for pipe in (self._process.stdout, self._process.stderr):
-            if pipe is not None and not pipe.closed:
-                pipe.close()
+        stdout = self._process.stdout
+        if stdout is not None and not stdout.closed:
+            stdout.close()
         self._process.wait()
         self._reader.join(timeout=10)
+        stderr = self._process.stderr
+        if stderr is not None and not stderr.closed and not self._reader.is_alive():
+            stderr.close()
 
 
 def decode_preparation(
