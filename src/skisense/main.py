@@ -6,7 +6,7 @@ Analyzes ski videos to detect and evaluate skiing posture.
 # Configuration + shared stderr suppression (must come before heavy imports)
 # =============================================================================
 from .config import (
-    SHOW_GUI, DEVICE_PREFERENCE,
+    CONFIG_WARNINGS, SHOW_GUI, DEVICE_PREFERENCE,
     MODEL_DIR, INPUT_DIR, OUTPUT_DIR,
     YOLO_MODEL,
     TARGET_SELECTION_MODE, LONGEST_MIN_HEIGHT_RATIO, TARGET_COAST_FRAMES,
@@ -965,6 +965,9 @@ def process_video(
         video_format: "source" or "portrait" (720x1280 output).
         center_person: Keep the selected visible bbox midpoint at canvas center.
     """
+    # Invalid .env values fell back to defaults at import (spec CFG-01).
+    for warning in CONFIG_WARNINGS:
+        log_message(f"Warning: {warning}")
     if video_file is None:
         video_file = "video.mp4"
     if target_mode is None:
@@ -1038,6 +1041,8 @@ def process_video(
 
         log_message(f"  - Pose: {pose_backend.display_name}")
         log_message(f"  - Target selection: {target_mode}")
+        log_message(f"  - Device preference: {DEVICE_PREFERENCE}")
+        log_message(f"  - Zoom: {'enabled' if ZOOM_ENABLED else 'disabled'}")
         log_message("=" * 40)
 
         if fast_mode and not hasattr(pose_backend, "estimate_full_frame"):

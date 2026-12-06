@@ -107,7 +107,10 @@ SKISENSE_POSE_BACKEND=yolo26   # change to yolo11 or sam3d when needed
 ```
 
 The CLI flag wins over `.env`. The active engine is printed on the
-`- Pose:` line of the startup banner.
+`- Pose:` line of the startup banner. `.env` option values are
+case-insensitive; an unknown one (for example `sam3`) keeps the default
+and is reported as a `Warning:` line when the run starts, while the CLI
+flag rejects it.
 
 - **SAM 3D Body** — estimated camera-space 3D MHR joints + body mesh, including ankle angles. CUDA and gated weights are required; viewpoint and occlusion errors remain possible. Latency depends on the machine and model.
 - **YOLO26-Pose** — default 2D COCO-17 engine; public weights and CPU support.

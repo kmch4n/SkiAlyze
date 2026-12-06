@@ -1,6 +1,6 @@
 # CLI and configuration contract
 
-**Status:** Observed as-is. **Code:** `run.py`, `compare.py`, `src/skisense/config.py`, `src/skisense/backends/__init__.py`, `src/skisense/main.py`.
+**Status:** Observed as-is, except §3.1 (accepted and implemented, [#26](https://github.com/kmch4n/SkiSense/issues/26)). **Code:** `run.py`, `compare.py`, `src/skisense/config.py`, `src/skisense/backends/__init__.py`, `src/skisense/main.py`.
 
 ## 1. `run.py` command surface
 
@@ -49,13 +49,31 @@ python compare.py input_file [--models sam3d,yolo11,yolo26,rtmw3d] [--frames 30,
 
 `config.py` derives `PROJECT_ROOT` from `Path(__file__).resolve().parents[2]`, then calls `load_dotenv` on `<root>/.env`. Existing process environment variables have precedence over `.env` by the default `python-dotenv` behavior. Settings are parsed **once on module import**, not refreshed dynamically.
 
-Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (trimmed and lowercased) > parsed `SKISENSE_POSE_BACKEND` > `yolo26`. Empty explicit names fall back to config; invalid explicit names raise `ValueError`. Invalid environment backend values silently fall back to `yolo26`.
+Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (trimmed and lowercased) > parsed `SKISENSE_POSE_BACKEND` > `yolo26`. Empty explicit names fall back to config; invalid explicit names raise `ValueError`. An invalid environment backend value uses `yolo26` and records a warning (§3.1).
 
-Boolean parser accepts `true`, `1`, `yes`, `on` (case-insensitive) as true; every other set string becomes false. Numeric parse failures and out-of-range values silently use defaults. Device and target-mode string options are case-sensitive in `.env`; backend value is lowercased/trimmed. No schema validation error is emitted for invalid environment input. **Known deviation:** a misspelled, mis-cased or out-of-range value is therefore indistinguishable from an unset one, so a run can silently use a default the user did not intend ([#26](https://github.com/kmch4n/SkiSense/issues/26)).
+### 3.1 Value parsing and diagnostics (CFG-01)
+
+**Accepted and implemented ([#26](https://github.com/kmch4n/SkiSense/issues/26)).** Every `SKISENSE_` value is parsed by type, never raises at import time and never silently replaces a value the user set:
+
+| Case | Result | Diagnostic |
+| --- | --- | --- |
+| Unset, or empty / whitespace-only (`KEY=`) | Default | None; treated as unset |
+| Boolean | Trimmed, case-insensitive. `true`, `1`, `yes`, `on` → true; `false`, `0`, `no`, `off` → false | Any other value uses the setting's **default** (not `false`) and records a warning |
+| Integer / float | Trimmed, then parsed | A value that does not parse, is non-finite (`nan`, `inf`) or lies outside the allowed range uses the default (no clamping) and records a warning |
+| Enum (a setting with a fixed option list: `SKISENSE_DEVICE`, `SKISENSE_TARGET_SELECTION_MODE`, `SKISENSE_POSE_BACKEND`, `SKISENSE_SAM3D_HF_REPO`) | Trimmed and matched case-insensitively; the canonical lowercase option is stored (`CUDA` → `cuda`) | An unknown value (for example `SKISENSE_POSE_BACKEND=sam3`) uses the default and records a warning |
+| Free-form string (`SKISENSE_YOLO_POSE_MODEL`, `SKISENSE_YOLO26_POSE_MODEL`) | Used as given | Not validated |
+
+Every warning names the key, the raw value, the expected values or allowed range, and the default used. `config.py` collects them in the module-level list `CONFIG_WARNINGS: list[str]`, in the order the settings are parsed; it prints nothing at import. Each run entry — `process_video`, `process_image` and `compare()` — logs every collected warning once at its start, before input validation, with the `Warning:` prefix. These lines are emitted whether or not `SKISENSE_DEBUG` is set, because `log_message` and the comparison `print` are not gated by it. The video and image runs also log the effective device preference, and the video run logs whether zoom is enabled, next to the already logged pose backend, resolved device and target mode in the component banner.
+
+An invalid `SKISENSE_POSE_BACKEND` is a warning, not an error, in this change. Whether it should become a hard error, like the CLI flag, is an **open owner decision** tracked in [#26](https://github.com/kmch4n/SkiSense/issues/26).
+
+**Compatibility.** These are public behavior changes. A misspelled boolean such as `SKISENSE_ZOOM_ENABLED=ture` previously disabled zoom; it now keeps the default `true` and warns. `SKISENSE_DEVICE=CUDA` and `SKISENSE_TARGET_SELECTION_MODE=Largest` were previously ignored and are now honored. An empty free-form model filename (`SKISENSE_YOLO_POSE_MODEL=`) now uses the default filename instead of an empty string. Valid lowercase values parse exactly as before.
+
+**Observed before #26:** the boolean parser treated every set value other than `true`, `1`, `yes`, `on` as false; numeric parse failures and out-of-range values used defaults; device and target-mode options were case-sensitive; and none of these cases produced any diagnostic, so a misspelled, mis-cased or out-of-range value was indistinguishable from an unset one.
 
 ## 4. Complete supported `SKISENSE_` environment surface
 
-Values and ranges below are the **current code** defaults, not recommended tuning.
+Values and ranges below are the **current code** defaults, not recommended tuning. Parsing, invalid values and warnings follow §3.1.
 
 | Variable | Default | Accepted range / effect |
 | --- | --- | --- |

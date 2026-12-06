@@ -12,7 +12,10 @@ from typing import Any
 import cv2
 import numpy as np
 
-from .config import INPUT_DIR, OUTPUT_DIR, SAM3D_HF_REPO, YOLO_POSE_MODEL, YOLO26_POSE_MODEL
+from .config import (
+    CONFIG_WARNINGS, INPUT_DIR, OUTPUT_DIR, SAM3D_HF_REPO, YOLO_POSE_MODEL,
+    YOLO26_POSE_MODEL,
+)
 
 
 def frame_indices(total_frames: int, count: int) -> list[int]:
@@ -167,6 +170,9 @@ def compare(
     output_dir: Path | None = None,
 ) -> Path:
     """Save per-model overlays, side-by-side frames, and machine-readable points."""
+    # Invalid .env values fell back to defaults at import (spec CFG-01).
+    for warning in CONFIG_WARNINGS:
+        print(f"Warning: {warning}")
     allowed = {"sam3d", "yolo11", "yolo26", "rtmw3d"}
     if not models or len(models) != len(set(models)) or set(models) - allowed:
         raise ValueError(f"Choose unique models from: {', '.join(sorted(allowed))}")

@@ -13,7 +13,7 @@ from typing import Optional
 import cv2
 
 from .backends import get_backend
-from .config import DEVICE_PREFERENCE, INPUT_DIR, OUTPUT_DIR
+from .config import CONFIG_WARNINGS, DEVICE_PREFERENCE, INPUT_DIR, OUTPUT_DIR
 from .errors import InputError, OutputError
 from .main import (
     draw_bbox_on_zoomed_frame,
@@ -45,6 +45,9 @@ def process_image(
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
             ``SKISENSE_POSE_BACKEND`` when given.
     """
+    # Invalid .env values fell back to defaults at import (spec CFG-01).
+    for warning in CONFIG_WARNINGS:
+        log_message(f"Warning: {warning}")
     if image_file is None:
         image_file = "image.jpg"
 
@@ -88,6 +91,7 @@ def process_image(
         else:
             log_message("  - YOLO: CPU")
         log_message(f"  - Pose: {pose_backend.display_name}")
+        log_message(f"  - Device preference: {DEVICE_PREFERENCE}")
         log_message("=" * 40)
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
