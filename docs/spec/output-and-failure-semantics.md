@@ -32,7 +32,7 @@
 - **Encoding in memory.** Image files are never passed to OpenCV by path. `src/skisense/image_io.py` provides `read_image(path)`, which reads the bytes with Python file I/O and decodes them with `cv2.imdecode(..., IMREAD_COLOR)`, and `write_image(path, image, params)`, which encodes with `cv2.imencode` using the path's extension and writes the bytes with Python file I/O. Both accept any path the file system accepts.
 - **Failures.** `read_image` returns `None` when the file is missing, unreadable, empty or undecodable; callers keep their existing error (`InputError` for still images, `ValueError` for comparison inputs). `write_image` returns `False` when encoding or writing fails; callers keep their existing handling (`OutputError` for `image_pose.jpg` and `best_shot.jpg`). Comparison JPEG write results are still not checked (unchanged).
 - **Preparation frames.** Frame-map validation decodes the JPEG bytes it has already read and hashed with `cv2.imdecode`, instead of reading the file a second time.
-- **Unchanged.** File names, JPEG quality (95 for `image_pose.jpg` and `best_shot.jpg`), image content and error types are unchanged. Video files keep using `cv2.VideoCapture` / `cv2.VideoWriter`, whose FFmpeg backend handles the same paths.
+- **Unchanged.** File names, JPEG quality (95 for `image_pose.jpg` and `best_shot.jpg`), image content, EXIF orientation handling (`IMREAD_COLOR` applies it in both `imread` and `imdecode`) and error types are unchanged. Video files keep using `cv2.VideoCapture` / `cv2.VideoWriter`, whose FFmpeg backend handles the same paths.
 
 Inputs can be relative to `input/` or absolute paths.
 

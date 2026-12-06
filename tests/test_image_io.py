@@ -54,6 +54,21 @@ class ImageIoTest(unittest.TestCase):
         self.assertTrue(write_image(str(high), noisy, [cv2.IMWRITE_JPEG_QUALITY, 95]))
         self.assertLess(low.stat().st_size, high.stat().st_size)
 
+    def test_exif_orientation_matches_imread(self):
+        from PIL import Image  # installed with ultralytics
+
+        image = np.zeros((20, 40, 3), np.uint8)
+        image[:, :20] = 255
+        path = Path(self._tmp.name) / "exif6.jpg"   # ASCII path: imread works
+        pil = Image.fromarray(image)
+        exif = pil.getexif()
+        exif[0x0112] = 6                            # rotate 90 degrees clockwise
+        pil.save(path, exif=exif.tobytes())
+        expected = cv2.imread(str(path))
+        loaded = read_image(path)
+        self.assertEqual(loaded.shape, (40, 20, 3))
+        self.assertTrue(np.array_equal(loaded, expected))
+
     def test_accepts_path_objects(self):
         path = self.root / "p.png"
         self.assertTrue(write_image(path, _image()))
