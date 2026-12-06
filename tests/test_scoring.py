@@ -161,9 +161,16 @@ class AnalyzeSkiPoseRevision3Test(unittest.TestCase):
         self.assertIsNone(pa.analyze_ski_pose(_coco()[:5], 1000, 1000, topology=COCO_17))
 
     def test_unexpected_errors_propagate(self):
+        class Boom(Exception):
+            """Test-only error: must not be swallowed by the analyzer."""
+
+        class BrokenLandmark:
+            def __getattr__(self, _name):
+                raise Boom
+
         landmarks = _coco()
-        landmarks[COCO_17.indices["left_hip"]] = object()   # no x/y/visibility
-        with self.assertRaises(AttributeError):
+        landmarks[COCO_17.indices["left_hip"]] = BrokenLandmark()
+        with self.assertRaises(Boom):
             pa.analyze_ski_pose(landmarks, 1000, 1000, topology=COCO_17)
 
 
