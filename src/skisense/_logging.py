@@ -35,11 +35,22 @@ class SuppressStderr:
     def __enter__(self):
         if DEBUG:
             return self
+        # Do the fd work first so a failure (e.g. invalid fd 2 under
+        # pythonw.exe) leaves sys.stderr untouched and leaks no descriptor.
+        saved_fd = os.dup(2)
+        devnull = None
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, 2)
+        except BaseException:
+            os.close(saved_fd)
+            if devnull is not None:
+                os.close(devnull)
+            raise
+        self._original_stderr_fd = saved_fd
+        self._devnull = devnull
         self._original_stderr = sys.stderr
         sys.stderr = io.StringIO()
-        self._original_stderr_fd = os.dup(2)
-        self._devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(self._devnull, 2)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):

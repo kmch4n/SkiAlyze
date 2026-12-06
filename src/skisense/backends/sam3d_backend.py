@@ -12,6 +12,8 @@ Deep SORT for detection/tracking and feeds bboxes here per-frame. Fast
 mode (``estimate_full_frame``) supplies no box, so it is a single-person
 whole-image mode (docs/spec/video-processing.md §5.1, Issue #16).
 """
+import contextlib
+import io
 import math
 import os
 import sys
@@ -19,7 +21,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from .._logging import SuppressStderr
+from .._logging import DEBUG, SuppressStderr
 
 with SuppressStderr():
     import cv2
@@ -39,6 +41,13 @@ from .base import PoseBackend
 #: Fraction of the keypoint extent added on each side of the fast-mode
 #: person box (docs/spec/pose-backends-and-data-contracts.md §5.1).
 KEYPOINT_BBOX_MARGIN = 0.1
+
+
+def _quiet_stdout():
+    """Discard upstream ``print`` banners unless ``SKISENSE_DEBUG`` is on (#67)."""
+    if DEBUG:
+        return contextlib.nullcontext()
+    return contextlib.redirect_stdout(io.StringIO())
 
 
 def _used_mhr_indices() -> List[int]:
@@ -223,7 +232,7 @@ class Sam3dBackend(PoseBackend):
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         bboxes_xyxy = np.array([[px, py, px + pw, py + ph]], dtype=np.float32)
 
-        with SuppressStderr():
+        with SuppressStderr(), _quiet_stdout():
             outputs = self._estimator.process_one_image(
                 frame_rgb,
                 bboxes=bboxes_xyxy,
@@ -284,7 +293,7 @@ class Sam3dBackend(PoseBackend):
         frame_h, frame_w = frame.shape[:2]
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-        with SuppressStderr():
+        with SuppressStderr(), _quiet_stdout():
             outputs = self._estimator.process_one_image(
                 frame_rgb,
                 inference_type=self._inference_type,
