@@ -34,8 +34,8 @@ Both regular concrete classes also implement `estimate_full_frame(frame) -> list
   "bbox": (px, py, pw, ph),                # padded ROI, original-frame pixels
   "detection_bbox": (x, y, w, h),         # original detector bbox
   "torso_center": (cx, cy) | None,         # ROI-relative pixels
-  "shoulder_center": (cx, cy),             # ROI-relative pixels
-  "hip_center": (cx, cy),                  # ROI-relative pixels
+  "shoulder_center": (cx, cy) | None,      # ROI-relative pixels
+  "hip_center": (cx, cy) | None,           # ROI-relative pixels
   "topology": PoseTopology,                # COCO_17 or MHR_BODY
 }
 ```

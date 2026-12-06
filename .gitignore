@@ -1,6 +1,8 @@
 # Python virtual environment
 .venv/
 .env
+.env.*
+!.env.example
 env/
 .venv_mac/
 
@@ -16,6 +18,10 @@ build/
 # Models (in models/ directory)
 models/*.task
 models/*.pt
+models/*.pth
+models/*.onnx
+models/*.safetensors
+models/*.ckpt
 !models/.gitkeep
 
 # YOLO outputs

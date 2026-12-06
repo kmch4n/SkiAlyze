@@ -47,7 +47,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "input_file", nargs="?", default=None,
-        help="Video or image filename in input/ directory",
+        help="Video or image file: a name in input/ or an absolute path",
     )
     parser.add_argument(
         "--high", action="store_true",
