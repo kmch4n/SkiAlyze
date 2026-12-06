@@ -155,6 +155,31 @@ class VideoRenderGeometryTest(unittest.TestCase):
         self.assertAlmostEqual(reacquired.map_point(180, 40)[0], 100)
         self.assertEqual(stream.next_transform(None, None).crop_xyxy, reacquired.crop_xyxy)
 
+    def test_portrait_hold_reuses_last_crop_rectangle(self):
+        # Issue #63: the held crop must equal the last target crop, not a
+        # re-shifted crop built from the stored centre and scale.
+        for box in ((900, 10, 120, 300), (900, 10, 120, 1000)):
+            with self.subTest(box=box):
+                stream = renderer(1920, 1080, center_person=False, zoom_enabled=True)
+                selected = stream.next_transform(box, None)
+                for missing in range(1, 30):
+                    held = stream.next_transform(None, None)
+                    self.assertEqual(held.crop_xyxy, selected.crop_xyxy, missing)
+                reset = stream.next_transform(None, None)
+                self.assertNotEqual(reset.crop_xyxy, selected.crop_xyxy)
+                base_h = 1080.0
+                self.assertAlmostEqual(reset.crop_xyxy[3] - reset.crop_xyxy[1], base_h)
+                self.assertAlmostEqual(
+                    (reset.crop_xyxy[1] + reset.crop_xyxy[3]) / 2, 540.0
+                )
+
+    def test_portrait_crop_taller_than_source_is_held(self):
+        stream = renderer(1920, 1080, center_person=False, zoom_enabled=False)
+        selected = stream.next_transform((900, 10, 120, 1000), None)
+        self.assertGreater(selected.crop_xyxy[3] - selected.crop_xyxy[1], 1080)
+        held = stream.next_transform(None, None)
+        self.assertEqual(held.crop_xyxy, selected.crop_xyxy)
+
     def test_best_effort_shifts_crop_inside_source(self):
         transform = renderer(200, 100, format="source", center_person=False).next_transform(
             (0, 40, 10, 20), None
