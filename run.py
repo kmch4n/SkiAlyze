@@ -5,7 +5,7 @@ Usage:
     python run.py [options] [input_file]
 
 Options:
-    --high     Enable high precision mode (frame interpolation, video only)
+    --high     Deprecated; accepted for compatibility, has no effect (Issue #4)
     --fast     Enable fast full-frame pose mode (video only)
     --target-mode {longest,largest}
                Select the zoom target strategy (video only)
@@ -21,7 +21,6 @@ Options:
 
 Examples:
     python run.py                          # Video: default input/video.mp4
-    python run.py --high                   # Video: high precision mode
     python run.py --fast                   # Video: fast mode
     python run.py --target-mode largest    # Video: largest-person target
     python run.py --pose-backend sam3d     # Video: 3D pose engine
@@ -51,7 +50,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--high", action="store_true",
-        help="Enable high precision mode with frame interpolation (video only)",
+        help="Deprecated: accepted for compatibility but has no effect (video only, Issue #4)",
     )
     parser.add_argument(
         "--fast", action="store_true",
