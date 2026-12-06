@@ -108,7 +108,7 @@ YOLO26 も足先ランドマークがないため、足首角度は `N/A` とな
 
 1. **検出・トラッキング** — YOLOv8xで人物を検出し、必要に応じてDeep SORTで追跡対象を選ぶ
 2. **骨格推定** — 選択された backend がキーポイントを返し（SAM 3D Body は 3D + 2D、YOLO11/YOLO26 は 2D）、`pose_analyzer` が関節角度を評価
-3. **描画** — ズーム有効時は`ZoomTracker`がbbox面積に基づいて即時にcropを変更する（設定上のスムージングは現行では未使用）。骨格・bboxを`transform_point_to_zoom()`経由で描画し、情報パネルを重畳する。ズームが変えるのはcropだけで、選ばれて描画される人物はズームの有無で変わらない（[Issue #15](https://github.com/kmch4n/SkiSense/issues/15)）。
+3. **描画** — ズーム有効時は、bbox面積に基づいて即時にcropを変更する。選んだ人物の枠全体が各辺5%の余白付きで収まるように拡大率を抑え、等倍より小さくはしない（設定上のスムージングは現行では未使用）。画像・bbox・骨格は同じ1つの座標変換で描画し、情報パネルを重畳する。ズームが変えるのはcropだけで、選ばれて描画される人物はズームの有無で変わらない（[Issue #15](https://github.com/kmch4n/SkiSense/issues/15)）。
 
 主要モジュール: `config.py` / `pose_topology.py` / `backends/` / `pose_analyzer.py` / `zoom_tracker.py` / `main.py` / `image_processor.py`。
 

@@ -167,7 +167,7 @@ class ProcessVideoTargetSelectionTest(unittest.TestCase):
             run_yolo_detection=MagicMock(side_effect=list(detections)),
             build_longest_track_plan=self.prescan,
             create_deepsort_tracker=self.create_tracker,
-            draw_info_panel=lambda _f, a: self.panels.append(a),
+            draw_info_panel=lambda _f, a, **_kw: self.panels.append(a),
         ):
             skisense_main.process_video(
                 video_file="clip.mp4", fast_mode=fast_mode, target_mode=target_mode,

@@ -154,12 +154,16 @@ Normal video processing follows three main stages (see
    COCO-17 keypoints. `analyze_ski_pose()` reads the backend's
    `PoseTopology` and evaluates knee/hip/ankle in 3D when `is_3d` is
    set, otherwise in image space; shoulder tilt is always 2D.
-3. **Rendering**: When enabled, ZoomTracker applies zoom. The selected
-   landmarks/bbox are drawn in output coordinates and the info panel is
-   overlaid, with zoom on or off.
+3. **Rendering**: When enabled, `VideoRenderer` (`video_render.py`)
+   applies zoom: the area-based scale is capped so the whole selected box
+   fits with a 5% margin, never below 1x and without padding (#23). The
+   selected landmarks/bbox are drawn in output coordinates and the info
+   panel is overlaid, with zoom on or off.
 
-All coordinate transforms must go through `transform_point_to_zoom()`
-when zoom is enabled. If overlays drift, inspect this function first.
+Zoomed and portrait video map image pixels, bbox and landmarks through one
+`FrameTransform` from `VideoRenderer.next_transform()`. If overlays drift,
+inspect that transform first. Still images and direct `process_*_frame`
+callers with a `ZoomTracker` still use `transform_point_to_zoom()`.
 SAM 3D Body's 2D keypoints are normalised to the padded ROI before being
 attached to landmarks so existing draw helpers keep working unchanged.
 
@@ -195,10 +199,12 @@ attached to landmarks so existing draw helpers keep working unchanged.
   Ultralytics log-level overrides. Imported eagerly by `main.py` and
   every backend so native library noise is suppressed uniformly when
   `SKISENSE_DEBUG=false`.
-- **zoom_tracker.py**: Stateful tracker that selects the main target and
-  applies immediate bbox-based zoom and centering with a 30-frame
-  detection timeout. The legacy scale/smoothing/padding arguments are
-  accepted but unused; no EMA is applied.
+- **video_render.py**: `VideoRenderer` computes one source-to-output
+  transform per frame for zoomed, portrait and centered video, with a
+  29-frame hold and a reset on the 30th missing frame.
+- **zoom_tracker.py**: Legacy area-only zoom tracker. `process_video` no
+  longer uses it (#23); it remains for compatibility. The legacy
+  scale/smoothing/padding arguments are accepted but unused.
 - **main.py**: Video orchestration: device resolution, model
   initialization, frame loop, video I/O. It is orchestration-heavy;
   read it before changing pipeline behavior.

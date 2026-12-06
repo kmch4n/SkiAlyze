@@ -39,7 +39,7 @@ class NormalVideoSmokeTest(unittest.TestCase):
         with harness.video(
             backend, frame_count=4, detections=[TARGET], zoom=True,
             create_deepsort_tracker=lambda _device: tracker,
-            draw_info_panel=lambda _frame, analysis: panels.append(analysis),
+            draw_info_panel=lambda _frame, analysis, **_kw: panels.append(analysis),
         ):
             video_module.process_video(video_file="clip.mp4", target_mode="largest")
 
