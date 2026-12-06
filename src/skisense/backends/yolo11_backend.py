@@ -59,6 +59,9 @@ class Yolo11Backend(PoseBackend):
 
     topology = COCO_17
     display_name = "YOLO11-Pose (COCO-17)"
+    # Fast-mode strategy, logged by ``process_video`` (video-processing.md §5.1).
+    full_frame_strategy = "full-frame multi-person pose detection"
+    full_frame_multi_person = True
 
     def __init__(self, device=None, use_gpu: bool = False, device_str: str = "cpu",
                  model_filename: Optional[str] = None):

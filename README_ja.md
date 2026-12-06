@@ -45,6 +45,7 @@ pip install -r requirements-sam3d.txt
 ```bash
 python run.py video.mp4                          # 動画を処理（既定 input/video.mp4）
 python run.py --fast video.mp4                   # 全画面姿勢推定（longest では事前追跡あり）
+                                                 # （sam3d では1人だけの動画向け）
 python run.py --pose-backend sam3d video.mp4     # 3D エンジン（CUDA 必須）
 python run.py --pose-backend yolo11 video.mp4    # 従来の 2D エンジン
 python run.py video.mp4 --video-format portrait --center-person  # 縦型で人物を中央に配置

@@ -45,7 +45,7 @@ python run.py --pose-backend yolo26 video.mp4
 ## Limitations and verification
 
 - CUDA and pretrained weights are mandatory for current SAM3D execution.
-- In the standard mode, YOLOv8x supplies person bboxes. **Do not assume `--fast --pose-backend sam3d` performs separate person detection**: SkiSense disables the estimator's human detector and sends no bbox in that path. Track [Issue #16](https://github.com/kmch4n/SkiSense/issues/16).
+- In the standard mode, YOLOv8x supplies person bboxes. **`--fast --pose-backend sam3d` performs no person detection**: SkiSense disables the estimator's human detector and sends no bbox, so the model estimates one person from the whole image. The drawn bbox comes from the estimated keypoints, and the run logs a warning that multi-person scenes are unsupported. Use it only for single-person clips ([#16](https://github.com/kmch4n/SkiSense/issues/16), [video-processing spec §5.1](spec/video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)).
 - MHR-based 3D angles are inferred from monocular imagery; they are not ground-truth physical measurements.
 - No successful CUDA end-to-end run is claimed here. Meta's upstream installation guide lists Detectron2 for its reference workflow; this SkiSense integration deliberately omits that detector by setting `human_detector=None`, but optional dependency behavior and Windows compatibility have not been validated across upstream revisions. Test one input video and one image on the target host; record device, versions, upstream commit, model repository and output artifacts.
 

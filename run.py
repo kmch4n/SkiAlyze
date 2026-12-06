@@ -6,7 +6,8 @@ Usage:
 
 Options:
     --high     Deprecated; accepted for compatibility, has no effect (Issue #4)
-    --fast     Enable fast full-frame pose mode (video only)
+    --fast     Enable fast full-frame pose mode (video only; single-person
+               whole-image mode under sam3d, Issue #16)
     --target-mode {longest,largest}
                Select the zoom target strategy (video only)
     --pose-backend {yolo26,sam3d,yolo11}
@@ -54,7 +55,11 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--fast", action="store_true",
-        help="Use fast full-frame pose mode (video only)",
+        help=(
+            "Use fast full-frame pose mode (video only). Under --pose-backend "
+            "sam3d it is a single-person whole-image mode without a person "
+            "detector; use single-person clips (Issue #16)"
+        ),
     )
     parser.add_argument(
         "--target-mode",

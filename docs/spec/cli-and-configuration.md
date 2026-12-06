@@ -13,7 +13,7 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | --- | --- | --- |
 | `input_file` | `video.mp4` for video; `image.jpg` for image, under `input/` | Actual path made by `os.path.join(INPUT_DIR, filename)`; absolute input overrides prefix |
 | `--image` | False; calls `process_image` if present | Cannot combine with `--high`, `--fast`, or `--target-mode` |
-| `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; `longest` still runs the YOLOv8x + Deep SORT pre-scan |
+| `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; `longest` still runs the YOLOv8x + Deep SORT pre-scan; under `sam3d` a single-person whole-image mode without a person detector, and `--help` says so ([video-processing §5.1](video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)) |
 | `--high` | False. **Deprecated, no effect** (§1.1) | Video-only; still rejected with `--image` and `--fast`; [#4](https://github.com/kmch4n/SkiSense/issues/4) |
 | `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
 | `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; an explicit value bypasses an invalid `.env` backend (§3.1); constructor errors still possible |

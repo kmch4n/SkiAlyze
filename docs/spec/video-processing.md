@@ -100,12 +100,41 @@ A person can be detected but have no usable pose; in that case its bbox may stil
 `process_fast_frame` calls `pose_backend.estimate_full_frame(frame)`. It does not invoke per-frame YOLOv8x, Deep SORT or the ROI `estimate` method.
 
 - With an active `longest` plan, select the pose whose `detection_bbox` matches that frame's plan bbox by exact equality or IoU > 0.05. If no pose matches, the target bbox may still be zoomed/drawn but no pose score is available. If the plan has **no bbox for the frame**, the frame has no analysis (§3.1). Before #15 it fell back to the largest pose.
-- With active `largest`, choose the pose with the largest `detection_bbox` area. Ties follow the backend's result order.
+- With active `largest`, choose the pose with the largest `detection_bbox` area. Ties follow the backend's result order. Under SAM3D this is normally the only person returned (§5.1).
 - If zoom is enabled, pass the chosen bbox (or the selected pose's bbox in `largest` mode) and the selected torso center to `VideoRenderer.next_transform`.
 - If zoom is disabled, use identity coordinates and draw the selected full-frame pose.
 - Only the selected primary person's bbox/skeleton/panel is drawn, although the backend may return multiple people.
 
-YOLO26/YOLO11 pose models can detect people during full-frame inference. **SAM3D does not have an internal human detector configured**, and calls the upstream estimator without bboxes; do not claim multi-person detection for that path ([#16](https://github.com/kmch4n/SkiSense/issues/16)). The base class does not formally declare `estimate_full_frame`; `process_video` checks for its presence at runtime.
+YOLO26/YOLO11 pose models detect people during full-frame inference. SAM3D has **no person detector** in this path and runs as the constrained single-person mode of §5.1. The base class does not formally declare `estimate_full_frame`; `process_video` checks for its presence at runtime.
+
+### 5.1 Full-frame strategy and the SAM3D single-person whole-image mode (VID-04)
+
+**Status:** Accepted ([#16](https://github.com/kmch4n/SkiSense/issues/16); owner-delegated decision: a deliberately constrained single-person whole-image mode, not an extra detector pass).
+
+**Motivation.** SAM3D fast mode never had a person detector, but it reported the image bounds as the detected person box. The constrained mode keeps fast-mode cost unchanged, stops presenting image bounds as a person box, and states the single-person limit in the log.
+
+1. **Strategy label.** Every backend that implements `estimate_full_frame` exposes two class attributes: `full_frame_strategy` (a short description) and `full_frame_multi_person` (bool).
+
+   | Backend | `full_frame_strategy` | `full_frame_multi_person` |
+   | --- | --- | --- |
+   | `yolo26`, `yolo11` | `full-frame multi-person pose detection` | `True` |
+   | `sam3d` | `whole-image single-person box (no person detector; use single-person clips)` | `False` |
+
+   In fast mode, the component banner logs `  - Full-frame strategy: <full_frame_strategy>` after the `Fast mode:` line. When `full_frame_multi_person` is `False`, `process_video` logs exactly one `Warning:` line after the banner. The line names the backend, states that multi-person scenes are unsupported in fast mode, and points to normal mode (run without `--fast`) and Issue #16. A backend without these attributes (for example a test fake) logs the strategy as `unspecified` and no warning. Normal mode logs neither line.
+2. **No detector pass.** `Sam3dBackend.estimate_full_frame` calls the upstream estimator once per frame without `bboxes`, and no detector is configured. Upstream then infers from one image-sized box ([pose-backends-and-data-contracts.md §5](pose-backends-and-data-contracts.md#5-sam-3d-body-inference)). Fast-mode per-frame cost is unchanged. The `longest` pre-scan (§3) is unchanged.
+3. **Person box from keypoints.** Each entry's `bbox` and `detection_bbox` are the same box, derived from the person's projected 2D keypoints and never from the upstream box ([pose-backends-and-data-contracts.md §5.1](pose-backends-and-data-contracts.md#51-full-frame-keypoint-box-vid-04)). The entry carries `bbox_source = "keypoints"`. A person without at least 2 usable keypoints produces no entry.
+4. **Multi-person scenes are unsupported.** With one whole-image box, upstream normally estimates **one** person per frame. Other skiers are ignored, or their joints may be blended into that estimate. SkiSense does not detect, separate or reject such scenes; the warning in item 1 is the only signal. Target choice is limited accordingly:
+   - `largest` picks the largest keypoint box among the people upstream returned, normally the only one.
+   - `longest` matches the pre-scan plan bbox to the keypoint box with the §3.1 rule (exact equality or IoU > 0.05). The plan identifies the intended skier, but the estimated pose may belong to whoever dominates the image. A pose that does not overlap the planned bbox is not scored, and another person is never substituted.
+5. **Unchanged.** YOLO fast mode, normal SAM3D video, still images, `compare.py`, scoring semantics and output files are unchanged. 3D knee/hip/ankle angles do not depend on the box. 2D measurements (shoulder tilt, centers) are computed in the same full-frame pixel geometry, only re-based to the new box origin, so scores are unchanged for the same upstream output.
+
+**Non-goals.** No extra person detector, no per-person boxes supplied to SAM3D in fast mode, and no automatic multi-person detection or rejection. A future option (A), real person boxes from an explicit detector, needs its own specification and performance evidence.
+
+**Compatibility.** On fast SAM3D runs, the drawn box now surrounds the skier instead of the image border, and zoom follows that box instead of the whole image. `largest` zoom therefore crops onto the skier. Fast `longest` frames can now match: before, the IoU of the planned bbox with the whole-image box equalled the target's share of the frame area, so a skier covering 5% or less of the frame was never matched and had no analysis. The analyzed frame count and best shot of fast SAM3D runs can change. Fast YOLO runs are unchanged apart from the extra banner line.
+
+**Acceptance tests** (CPU, no weights; `tests/test_sam3d_fast.py`): zero upstream outputs return `[]`; `process_one_image` is called without `bboxes`; with an image-sized upstream box, the entry box is the padded keypoint extent, `bbox_source == "keypoints"` and landmarks are normalised to it; two outputs give two entries; NaN and outside-frame keypoints are ignored; fewer than 2 usable keypoints skip the person; the fast-mode banner logs the strategy, and a single-person backend logs one warning while a multi-person or attribute-less backend logs none. **Real-model evidence** (CUDA, gated weights): one fast SAM3D run on a real clip, recorded in VID-04 of the [verification matrix](verification-matrix.md).
+
+**Observed before #16 (`main@2dd88fc` and earlier):** `estimate_full_frame` copied upstream's per-person `bbox`, which in this path is the whole image, into both `bbox` and `detection_bbox`, and its docstring claimed a bundled detector. The log did not state the strategy.
 
 ## 6. Exit, best shot and lifecycle
 
