@@ -12,7 +12,7 @@
 
    **Observed before #24:** the backend was constructed before the input was opened, failures returned with exit status 0, and FPS was not checked for finiteness.
 6. Create a unique `output/YYYYMMDD_HHMMSS[_N]/` ([output-and-failure-semantics.md §1.1](output-and-failure-semantics.md#11-run-directories-and-source-copies-out-03)) and construct a `mp4v` `VideoWriter` for the original FPS and dimensions. **Accepted ([#17](https://github.com/kmch4n/SkiSense/issues/17)):** check `isOpened()` immediately, **before** copying the input and before any pre-scan or inference. If the writer did not open, follow the writer-failure contract in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract). Otherwise copy the input to `video<ext>` (`video.mp4` for an `.mp4` source).
-7. When enabled, construct a `ZoomTracker`; configure YOLO device/precision and load a person detector only when needed.
+7. When zoom is enabled (or a portrait/center option is set), construct a `VideoRenderer` ([zoom-and-rendering.md §8](zoom-and-rendering.md#8-default-zoom-framing-zoom-01-accepted-to-be)); configure YOLO device/precision and load a person detector only when needed.
 8. When `target_mode=longest`, perform a full-video target-selection pre-scan **regardless of zoom state** (§3.1). If it finds no confirmed tracks, switch the active mode to `largest`.
 9. For normal video with active `largest` (including a failed `longest` pre-scan fallback), initialize Deep SORT for per-frame tracking regardless of zoom state. Begin the rendering loop.
 
@@ -86,7 +86,7 @@ For each successfully decoded frame (`current_frame` starts at 1):
 2. Compute `timestamp_ms = int(current_frame * 1000 / fps)`. This is based on the **one-based** frame index, not media presentation timestamps.
 3. Call `pose_backend.estimate(frame, detection_bbox, timestamp_ms=...)` once **per detected person**. Retain only non-`None` `(entry, analysis)` pairs.
 4. Select the target bbox for the frame (§3.1), independently of zoom, and match retained poses to it. No match yields `None` analysis.
-5. With zoom **enabled**, process the target bbox through `zoom_tracker.process_bbox`, centred on the selected entry's torso center converted to full-frame coordinates, if available. With zoom **disabled**, use the uncropped frame and the identity transform.
+5. With zoom **enabled**, compute the frame transform with `VideoRenderer.next_transform` from the clipped target bbox, centred on the selected entry's torso center converted to full-frame coordinates, if available ([zoom-and-rendering.md §8](zoom-and-rendering.md#8-default-zoom-framing-zoom-01-accepted-to-be)). With zoom **disabled**, use the uncropped frame and the identity transform.
 6. Draw the selected target's overlay and the info panel if an analysis is available; update `latest_pose_analysis` to the **current frame's** analysis or `None`.
 7. If this frame has an analysis with score **strictly greater** than the best seen so far, retain a **copy of the annotated frame**.
 8. Call `out.write(output_frame)`; optionally show GUI and stop if user presses `q`.
@@ -101,7 +101,7 @@ A person can be detected but have no usable pose; in that case its bbox may stil
 
 - With an active `longest` plan, select the pose whose `detection_bbox` matches that frame's plan bbox by exact equality or IoU > 0.05. If no pose matches, the target bbox may still be zoomed/drawn but no pose score is available. If the plan has **no bbox for the frame**, the frame has no analysis (§3.1). Before #15 it fell back to the largest pose.
 - With active `largest`, choose the pose with the largest `detection_bbox` area. Ties follow the backend's result order.
-- If zoom is enabled, pass the chosen bbox (or the selected pose's bbox in `largest` mode) and the selected torso center to `ZoomTracker.process_bbox`.
+- If zoom is enabled, pass the chosen bbox (or the selected pose's bbox in `largest` mode) and the selected torso center to `VideoRenderer.next_transform`.
 - If zoom is disabled, use identity coordinates and draw the selected full-frame pose.
 - Only the selected primary person's bbox/skeleton/panel is drawn, although the backend may return multiple people.
 
@@ -113,7 +113,7 @@ On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the c
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 
-**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform; the default path still uses `ZoomTracker`. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiSense/issues/37) from `main@72ed32a`; the source-size default path above remains the CLI baseline.
+**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform. Since #23, default zoomed output uses the same renderer with a scale floor of 1 and no padding. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiSense/issues/37) from `main@72ed32a`; default output keeps source dimensions and filenames.
 
 ## 7. Mode-specific acceptance considerations
 

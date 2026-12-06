@@ -1,6 +1,6 @@
 # Zoom, target continuity and rendering
 
-**Status:** Observed as-is; target selection and zoom-off overlays are Accepted under [#15](https://github.com/kmch4n/SkiSense/issues/15). **Code:** `src/skisense/zoom_tracker.py`, `target_selection.py`, drawing helpers in `main.py`, `pose_topology.py`.
+**Status:** Observed as-is; target selection and zoom-off overlays are Accepted under [#15](https://github.com/kmch4n/SkiSense/issues/15); default zoom framing (§8) is Accepted under [#23](https://github.com/kmch4n/SkiSense/issues/23). Since #23, `process_video` no longer uses `ZoomTracker`: §§2–5 describe that class, which remains as a compatibility API, and the drawing helpers used by still images and direct `process_*_frame` callers. **Code:** `src/skisense/zoom_tracker.py`, `target_selection.py`, drawing helpers in `main.py`, `pose_topology.py`.
 
 ## 1. Responsibilities and coordinate spaces
 
@@ -23,6 +23,8 @@ For compatibility, `ZoomTracker.select_main_target(tracks, rects)` delegates to 
 The `longest` pre-scan plan is implemented in `main.py`, **not** in `ZoomTracker`. See [video-processing.md](video-processing.md).
 
 ## 3. Dynamic scale and missing-target timeout
+
+This section describes `ZoomTracker`. Default video output follows §8 instead.
 
 Given a detected bbox `(x,y,w,h)`, frame size `W,H`, target area ratio `r`, and max scale `s_max`:
 
@@ -59,6 +61,26 @@ With zoom disabled, normal and fast video render the selected target's bbox, ske
 
 Any change to crop math must preserve testable correspondence between source pixels, padded ROI, output crop and panel position. Test targets at corners and boundaries, aspect-ratio extremes, scale=1 and scale=max, lost targets over 30 frames, partial bbox clipping, no pose, zoom on/off and frame dimensions. Define whether smooth motion, target switching and overlay persistence are required **before** coding. Never infer that `SKISENSE_ZOOM_SMOOTHING` works from its name.
 
-## 7. Optional portrait and strict-center renderer (accepted to-be)
+## 7. Optional portrait and strict-center renderer
 
-The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defines a new source-to-output transform with a 9:16 canvas and an independent strict-center policy. This branch implements it in `video_render.py`; the existing `ZoomTracker` path in §§1–6 still handles default source-size output. Its crop clamp cannot fulfill strict centering with an edge target or a changed output aspect ratio. The new renderer uses one transform for image pixels, box and landmarks, with explicit black padding when needed.
+The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defines a new source-to-output transform with a 9:16 canvas and an independent strict-center policy, implemented in `video_render.py`. Since #23 the same renderer also draws default zoomed output (§8). Its crop clamp cannot fulfill strict centering with an edge target or a changed output aspect ratio. The new renderer uses one transform for image pixels, box and landmarks, with explicit black padding when needed.
+
+## 8. Default zoom framing (ZOOM-01, accepted to-be)
+
+**Accepted ([#23](https://github.com/kmch4n/SkiSense/issues/23)).** *Observed before #23:* `ZoomTracker` chose the scale from the bbox **area** only (§3). For an upright skier the crop height `H/scale` became smaller than the bbox height whenever `h/w > H/(r·W)` (about 1.61 for 16:9 at `r = 0.35`), so the head, boots and skis were cut off. `draw_bbox_on_zoomed_frame` then omitted the whole target rectangle because one corner lay outside the crop (§5). Measured on `main@a94b518`: bboxes of 200×400, 150×400 and 100×250 in a 1920×1080 frame did not fit their crops.
+
+**Scope.** Video runs with `SKISENSE_ZOOM_ENABLED=true`, `--video-format source` (the default) and no `--center-person`, in normal and fast modes, both target modes and every backend. Zoom disabled keeps the uncropped identity render. Portrait and `--center-person` output keep [mobile-video-and-centering.md](mobile-video-and-centering.md) unchanged. Still images and `compare.py` are unchanged. Target selection, analysis, scores and the best-shot ranking are unchanged; only the rendered pixels of `video_pose*.mp4` and `best_shot.jpg` change.
+
+**Rules.** `process_video` renders these runs with `VideoRenderer` (`video_render.py`) using the source-size base rectangle `W×H` and the following policy:
+
+1. **Requested scale.** Unchanged area rule: `clip(sqrt(W·H·r/(bw·bh)), 1, s_max)` for the visible (clipped) selected box `bw×bh`.
+2. **Centre.** The selected pose's torso centre when available, otherwise the visible box midpoint (unchanged).
+3. **Per-axis fit with a 5% margin.** The scale is capped so that, measured from the chosen centre, every edge of the visible box maps inside the safe rectangle `[0.05·W, 0.95·W] × [0.05·H, 0.95·H]` of the output (the same cap as mobile-video-and-centering.md §3).
+4. **No zoom-out and no padding.** The final scale is floored at **1**. When even scale 1 cannot keep the margin (a box larger than 90% of the frame on an axis, or an off-centre torso near the frame edge), the output shows the whole frame; the box can then touch the frame edge, but it is never cropped because the visible box lies inside the source. The crop is then shifted to lie fully inside the source frame, so no black padding is rendered. The shift can reduce the margin on the side of a frame edge to zero, but it keeps the whole visible box inside the crop.
+5. **Overlays.** The image, target rectangle and skeleton use the same source-to-output transform. A target rectangle that extends beyond the output is clipped to the output and drawn, not omitted. Landmarks outside the source or output are skipped (unchanged). The information panel is the existing source-size panel.
+6. **Target loss.** With no usable selected box, the last centre and scale are reused for missing-frame counts 1–29, and count 30 resets to the frame centre at scale 1 (unchanged timing). A new usable box resets the count.
+7. **Edge cases.** A selected box that is non-finite, empty or entirely outside the frame counts as missing and produces no analysis for that frame. This follows the existing selection contract ([video-processing.md §3.2](video-processing.md#32-usable-tracks-and-coasting-grace)), so a usable target is never dropped by this rule.
+
+**Compatibility.** Framing of default zoomed output changes: upright and close skiers are shown smaller, with their whole box visible; short or wide boxes keep the area-based scale. Pixels are sampled with one affine warp instead of an integer crop and resize, so even unchanged crops can differ by interpolation rounding. Output dimensions, filenames, FPS, frame count and scores are unchanged. `ZoomTracker` and `transform_point_to_zoom` remain available for compatibility and still-image drawing, but default video no longer uses them.
+
+**Acceptance.** Deterministic tests cover aspect extremes (the four #23 cases), scale 1 and scale `s_max`, frame-edge targets (no padding, box kept inside the crop), torso centres offset from the box centre, boxes larger than the safe rectangle, the 29/30-frame hold and reset, partially visible rectangles being drawn, and a `process_video` run proving that default zoomed output goes through the renderer while zoom-off output stays the identity. Visual review on real footage must confirm the framing before claiming usability.

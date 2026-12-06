@@ -38,6 +38,10 @@ class VideoRenderOptions:
     zoom_enabled: bool = True
     target_area_ratio: float = 0.35
     max_scale: float = 5.0
+    # False keeps the scale at >= 1 so the crop stays inside the source and
+    # no black padding is rendered: the default zoomed output (#23,
+    # zoom-and-rendering.md §8). Portrait and strict-center output pad.
+    allow_padding: bool = True
 
     def __post_init__(self) -> None:
         if self.format not in ("source", "portrait"):
@@ -46,6 +50,10 @@ class VideoRenderOptions:
             raise ValueError("target_area_ratio must be between 0 and 1")
         if self.max_scale < 1:
             raise ValueError("max_scale must be at least 1")
+        if not self.allow_padding and (self.format != "source" or self.center_person):
+            raise ValueError(
+                "allow_padding=False is only valid for source format without center_person"
+            )
 
 
 @dataclass(frozen=True)
@@ -146,6 +154,8 @@ class VideoRenderer:
                 if edge_distance > 0:
                     limit.append(output_room * base_size / (output_size * edge_distance))
             scale = min(limit)
+            if not self.options.allow_padding:
+                scale = max(1.0, scale)
             self._last_target = (center_x, center_y, scale)
             self._missing_frames = 0
         else:

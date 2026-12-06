@@ -36,7 +36,7 @@ flowchart TD
     F --> I[Topology-aware angle analyzer]
     G --> I
     I --> J[Target selection and pose association]
-    J --> K[Optional ZoomTracker crop]
+    J --> K[Optional VideoRenderer crop]
     K --> L[Bbox skeleton and score panel]
     L --> M[MP4 or JPEG artifacts]
     A --> N[compare.py sampling and largest target]
@@ -76,7 +76,8 @@ Video output defaults to the decoded source dimensions. The opt-in `--video-form
 | `src/skisense/pose_topology.py` | Joint index maps, render edges, 2D/3D semantics and flip pairs |
 | `src/skisense/pose_analyzer.py` | Angles, category grades, aggregate heuristic and landmark centers |
 | `src/skisense/target_selection.py` | Usable-track rule and the sticky `largest` selector, independent of zoom |
-| `src/skisense/zoom_tracker.py` | Target continuity, crop scale, missing-detection fallback for source-size output |
+| `src/skisense/video_render.py` | Per-frame source-to-output transform for zoomed, portrait and centered video: per-axis fit, missing-target hold and reset |
+| `src/skisense/zoom_tracker.py` | Legacy area-only zoom tracker kept for compatibility; not used by `process_video` since #23 |
 | `src/skisense/video_render.py` | Portrait/centered source-to-output transform used by the opt-in render path |
 | `src/skisense/preprocessing.py` | Optional ROI CLAHE |
 | `src/skisense/_logging.py` | Log/warning suppression and file-descriptor stderr redirection |
@@ -96,14 +97,14 @@ Video output defaults to the decoded source dimensions. The opt-in `--video-form
 2. Person detector and Deep SORT use original-frame pixel bboxes `(x, y, width, height)`; tracker output `(left, top, right, bottom)` is converted and clipped.
 3. Pose backends emit a **padded ROI bbox**, original detection bbox, landmark objects with normalized ROI `x/y` and visibility, plus a `PoseTopology`. A SAM 3D Body landmark additionally carries inferred camera-frame `x3d/y3d/z3d`.
 4. The analyzer calculates image-plane shoulder tilt for every backend, 2D knee/hip for COCO-17, and inferred 3D knee/hip/ankle for MHR.
-5. Render helpers map ROI coordinates to original-frame coordinates and then to the possibly cropped frame, via `transform_point_to_zoom`.
+5. Render helpers map ROI coordinates to original-frame coordinates and then to the possibly cropped frame: video uses the `VideoRenderer` frame transform, and still images use `transform_point_to_zoom` with an identity crop.
 6. The comparison exporter serializes **absolute image pixels**, not the normalized ROI coordinates, and may include unaligned model-specific 3D arrays.
 
 Do not interpret a topology name, landmark visibility, projected angle, camera-space angle, or heuristic score as interchangeable without an explicit conversion and validation protocol.
 
 ## 7. State and lifecycle
 
-A normal or fast video run creates one selected backend, and optionally YOLOv8x/Deep SORT and either a `ZoomTracker` (default source-size path) or a `VideoRenderer` (portrait or `--center-person`); the two are mutually exclusive. State is held in memory until completion or interruption. `ZoomTracker` maintains the last valid target for a limited number of frames. `latest_pose_analysis` is replaced on each frame (including `None` when no valid pose); the best-shot candidate retains the highest observed score and a copied rendered frame. No state survives across runs except generated files and cached weights.
+A normal or fast video run creates one selected backend, and optionally YOLOv8x/Deep SORT and a `VideoRenderer` (zoom enabled, portrait or `--center-person`; none for zoom-off source output). State is held in memory until completion or interruption. `VideoRenderer` maintains the last valid target for a limited number of frames. `latest_pose_analysis` is replaced on each frame (including `None` when no valid pose); the best-shot candidate retains the highest observed score and a copied rendered frame. No state survives across runs except generated files and cached weights.
 
 `compare.py` loads one comparison backend at a time across the selected frames, records failure per model/frame, then closes it in a `finally`. Since [#24](https://github.com/kmch4n/SkiSense/issues/24), video and image runs also release the capture, writer, backend and GUI windows in a `finally` on every path, including the `longest` pre-scan's own capture and progress bar; see [output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes).
 

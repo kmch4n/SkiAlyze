@@ -10,7 +10,7 @@ from .config import (
     MODEL_DIR, INPUT_DIR, OUTPUT_DIR,
     YOLO_MODEL,
     TARGET_SELECTION_MODE, LONGEST_MIN_HEIGHT_RATIO, TARGET_COAST_FRAMES,
-    ZOOM_ENABLED, ZOOM_SCALE, ZOOM_SMOOTHING, ZOOM_PADDING,
+    ZOOM_ENABLED,
     ZOOM_TARGET_AREA_RATIO, ZOOM_MAX_SCALE,
     YOLO_CONFIDENCE, DEEPSORT_MAX_AGE, DEEPSORT_N_INIT,
     POSE_VISIBILITY_THRESHOLD, POSE_VISIBILITY_THRESHOLD_LEGS,
@@ -28,7 +28,6 @@ from .errors import (
 )
 from .pose_topology import MHR_BODY, PoseTopology
 from .target_selection import StickyLargestTargetSelector, usable_box
-from .zoom_tracker import ZoomTracker
 from .video_render import (
     FrameTransform,
     VideoRenderOptions,
@@ -41,7 +40,7 @@ import math
 import os
 import shutil
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -984,10 +983,16 @@ def process_video(
     # Validate the input before loading any model (Issue #24).
     video_path = os.path.join(INPUT_DIR, video_file)
     cap, fps, width, height, total_frames = open_video_input(video_path)
-    video_renderer = (
-        VideoRenderer(render_options, width, height)
-        if video_format != "source" or center_person else None
-    )
+    if video_format != "source" or center_person:
+        video_renderer = VideoRenderer(render_options, width, height)
+    elif ZOOM_ENABLED:
+        # Default zoomed output: per-axis fit without padding (#23,
+        # zoom-and-rendering.md §8). Zoom-off output stays the identity.
+        video_renderer = VideoRenderer(
+            replace(render_options, allow_padding=False), width, height,
+        )
+    else:
+        video_renderer = None
     output_width = video_renderer.output_width if video_renderer else width
     output_height = video_renderer.output_height if video_renderer else height
 
@@ -1089,18 +1094,6 @@ def process_video(
             log_message(f"Error: could not copy the input to {input_copy_path}: {exc}")
             raise OutputError(f"Could not copy the input video: {input_copy_path}") from exc
 
-        zoom_tracker = None
-        if ZOOM_ENABLED and video_renderer is None:
-            zoom_tracker = ZoomTracker(
-                frame_width=width,
-                frame_height=height,
-                zoom_scale=ZOOM_SCALE,
-                smoothing=ZOOM_SMOOTHING,
-                padding=ZOOM_PADDING,
-                target_area_ratio=ZOOM_TARGET_AREA_RATIO,
-                max_scale=ZOOM_MAX_SCALE,
-            )
-
         if DEVICE_STR == "cuda":
             yolo_device, yolo_half = 0, True
         elif DEVICE_STR == "mps":
@@ -1177,7 +1170,7 @@ def process_video(
                     output_frame, latest_pose_analysis = process_fast_frame(
                         frame,
                         pose_backend,
-                        zoom_tracker,
+                        None,  # zoom is drawn by video_renderer (#23)
                         width,
                         height,
                         target_bbox,
@@ -1211,7 +1204,7 @@ def process_video(
                     output_frame, latest_pose_analysis = process_normal_frame(
                         frame,
                         pose_results,
-                        zoom_tracker,
+                        None,  # zoom is drawn by video_renderer (#23)
                         width,
                         height,
                         target_bbox,

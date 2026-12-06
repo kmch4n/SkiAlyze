@@ -134,10 +134,11 @@ The standard video mode follows three steps (the fast mode differs, and
 2. **Pose estimation** — the selected backend returns keypoints (3D + 2D
    for SAM 3D Body, 2D for YOLO11/YOLO26); `pose_analyzer` evaluates joint
    angles.
-3. **Rendering** — when enabled, `ZoomTracker` applies immediate bbox-based
-   dynamic crop/zoom (the smoothing configuration is not currently applied).
-   The selected bbox and skeleton use `transform_point_to_zoom()`, then the
-   information panel is overlaid. Zoom changes only the crop: the same
+3. **Rendering** — when enabled, zoom applies an immediate bbox-based
+   dynamic crop that keeps the whole selected person in view with a 5%
+   margin, never zooming out below 1x (the smoothing configuration is not
+   currently applied). The image, selected bbox and skeleton share one
+   source-to-output transform, then the information panel is overlaid. Zoom changes only the crop: the same
    person is selected and drawn with zoom on or off ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 
 Key modules: `config.py`, `pose_topology.py`, `backends/`,
