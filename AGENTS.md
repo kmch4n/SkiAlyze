@@ -218,7 +218,12 @@ MPS > CUDA > CPU when set to `auto`.
 
 ### Configuration
 
-See `.env.example` for the full surface. Important settings:
+See `.env.example` for the full surface. Parsing follows
+`docs/spec/cli-and-configuration.md` §3.1: blank values are unset,
+booleans accept true/1/yes/on and false/0/no/off, option values are
+case-insensitive, and invalid values use the default and are collected
+in `config.CONFIG_WARNINGS`, which each run logs at start. Important
+settings:
 
 - `SKISENSE_DEBUG`: enables verbose logging and disables stderr
   suppression
