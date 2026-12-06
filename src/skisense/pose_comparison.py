@@ -93,6 +93,15 @@ def draw_pose(frame: np.ndarray, entry: dict[str, Any]) -> np.ndarray:
     return result
 
 
+def _dedupe_indices(indices: list[int]) -> list[int]:
+    """Drop repeated user-supplied frame indices, keeping first occurrences."""
+    unique = list(dict.fromkeys(indices))
+    if len(unique) != len(indices):
+        removed = sorted({i for i in indices if indices.count(i) > 1})
+        print(f"Removed duplicate frame indices: {', '.join(map(str, removed))}")
+    return unique
+
+
 def _load_samples(input_path: Path, indices: list[int]):
     """Read requested image or video frames before loading inference models."""
     if input_path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
@@ -182,12 +191,10 @@ def compare(
         input_path = Path(INPUT_DIR) / input_path
     if not input_path.is_file():
         raise FileNotFoundError(input_path)
-    samples = _load_samples(input_path, indices or [])
+    indices = _dedupe_indices(indices or [])
+    samples = _load_samples(input_path, indices)
     if not samples:
         raise ValueError("No frames selected")
-    if output_dir is None:
-        output_dir = Path(create_run_output_dir(OUTPUT_DIR, "comparison_"))
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     from .main import load_yolo_model, resolve_device, run_yolo_detection
     from .config import DEVICE_PREFERENCE
@@ -206,6 +213,11 @@ def compare(
     del detector
     if not selected:
         raise ValueError("No people detected in the selected frames")
+
+    # Created only now so an early failure leaves no empty directory (#72).
+    if output_dir is None:
+        output_dir = Path(create_run_output_dir(OUTPUT_DIR, "comparison_"))
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     record: dict[str, Any] = {
         "input": input_path.name,
@@ -260,7 +272,8 @@ def compare(
                         )
                         overlay = draw_pose(frame, entry)
                     filename = f"frame_{index:06d}_{name}.jpg"
-                    write_image(output_dir / filename, overlay)
+                    if not write_image(output_dir / filename, overlay):
+                        raise OSError(f"Could not write overlay {filename}")
                     result["overlay"] = filename
                     record["frames"][key]["models"][name] = result
                     rendered[key].append((f"{name} ({elapsed:.2f}s)", overlay))
@@ -288,9 +301,15 @@ def compare(
     sheets = []
     for index, _, bbox in selected:
         filename = f"frame_{index:06d}_comparison.jpg"
-        write_image(output_dir / filename, _contact_sheet(rendered[str(index)], bbox))
-        record["frames"][str(index)]["comparison"] = filename
-        sheets.append(filename)
+        if write_image(output_dir / filename,
+                       _contact_sheet(rendered[str(index)], bbox)):
+            record["frames"][str(index)]["comparison"] = filename
+            sheets.append((index, filename))
+        else:
+            record["frames"][str(index)]["comparison_error"] = (
+                f"Could not write {filename}"
+            )
+            print(f"Frame {index}: could not write {filename}")
     (output_dir / "results.json").write_text(
         json.dumps(record, indent=4, ensure_ascii=False, allow_nan=False) + "\n",
         encoding="utf-8",
@@ -298,7 +317,7 @@ def compare(
     import html
     items = "\n".join(
         f'<h2>Frame {index}</h2><img src="{html.escape(filename)}" alt="Pose comparison for frame {index}">'
-        for (index, _, _), filename in zip(selected, sheets)
+        for index, filename in sheets
     )
     (output_dir / "index.html").write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8">'
