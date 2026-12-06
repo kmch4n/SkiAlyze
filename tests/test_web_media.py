@@ -687,15 +687,20 @@ class FrameMapTest(unittest.TestCase):
                 assert_rejected(self, "CORRUPT_MEDIA", read_frame_map, path)
 
 
-@unittest.skipUnless(
-    generator.ffmpeg_available(),
-    "ffmpeg and ffprobe are not on PATH; CI does not install them (#47)",
-)
 class FfmpegFixtureTest(unittest.TestCase):
-    """MEDIA-01 to MEDIA-04 against real FFmpeg output on numbered clips."""
+    """MEDIA-01 to MEDIA-04 against real FFmpeg output on numbered clips.
+
+    FFmpeg and ffprobe are required on PATH (CI installs them, #47); a host
+    without them fails here with a setup message instead of skipping.
+    """
 
     @classmethod
     def setUpClass(cls):
+        if not generator.ffmpeg_available():
+            raise AssertionError(
+                "ffmpeg and ffprobe must be on PATH to run the Web media fixture "
+                "tests; see tests/fixtures/web_media/README.md"
+            )
         cls._temporary = tempfile.TemporaryDirectory(prefix="skisense-web-media-")
         cls.directory = Path(cls._temporary.name)
         cls.tools = resolve_tools()
