@@ -24,7 +24,11 @@ the best-scoring frame, and per-joint readouts are written to disk.
   `--pose-backend`. See [Pose backends](#pose-backends)
 - **Joint-angle evaluation** — knee / hip in 2D with YOLO, or knee / hip /
   ankle in 3D with SAM 3D Body; shoulder tilt in 2D
-- **Overall score** — 0–100 over the angles that can be measured
+- **Overall score** — 0–100 over the angles that can be measured. It is
+  heuristic feedback with unvalidated thresholds, not an objective
+  competition, judging or certification score
+  ([#19](https://github.com/kmch4n/SkiSense/issues/19),
+  [pose-scoring spec](docs/spec/pose-scoring.md))
 - **Multi-person tracking** — Deep SORT keeps a stable ID across frames
 - **Auto zoom** — follows the selected skier; framing can shift near source edges
 - **Portrait and strict-center video** — optional 720×1280 output and selected-person centering with black padding at source edges
