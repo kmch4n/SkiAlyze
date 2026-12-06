@@ -89,7 +89,7 @@ class FrameTransform:
 
 
 class VideoRenderer:
-    """Retain only the previous render center/scale across target gaps."""
+    """Retain only the previous rendered crop rectangle across target gaps."""
 
     def __init__(
         self, options: VideoRenderOptions, source_width: int, source_height: int
@@ -107,7 +107,7 @@ class VideoRenderer:
             self.output_width, self.output_height = source_width, source_height
             self.base_width = float(source_width)
             self.base_height = float(source_height)
-        self._last_target: Optional[Tuple[float, float, float]] = None
+        self._last_crop: Optional[Tuple[float, float, float, float]] = None
         self._missing_frames = 0
 
     def next_transform(
@@ -156,16 +156,17 @@ class VideoRenderer:
             scale = min(limit)
             if not self.options.allow_padding:
                 scale = max(1.0, scale)
-            self._last_target = (center_x, center_y, scale)
             self._missing_frames = 0
         else:
             self._missing_frames += 1
-            if self._last_target is not None and self._missing_frames < 30:
-                center_x, center_y, scale = self._last_target
-            else:
-                center_x = self.source_width / 2
-                center_y = self.source_height / 2
-                scale = 1.0
+            if self._last_crop is not None and self._missing_frames < 30:
+                # Hold frames reuse the final rendered crop rectangle (#63).
+                return FrameTransform(
+                    self._last_crop, self.output_width, self.output_height
+                )
+            center_x = self.source_width / 2
+            center_y = self.source_height / 2
+            scale = 1.0
 
         crop_w = self.base_width / scale
         crop_h = self.base_height / scale
@@ -189,7 +190,7 @@ class VideoRenderer:
                 ) * self.output_height / crop_h
                 if box_top >= 232.0 - 1e-6 and box_bottom <= 0.95 * self.output_height + 1e-6:
                     y1 = shifted_y1
-        return FrameTransform(
-            (x1, y1, x1 + crop_w, y1 + crop_h),
-            self.output_width, self.output_height,
-        )
+        crop = (x1, y1, x1 + crop_w, y1 + crop_h)
+        if bbox is not None:
+            self._last_crop = crop
+        return FrameTransform(crop, self.output_width, self.output_height)
