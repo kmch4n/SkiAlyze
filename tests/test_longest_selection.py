@@ -74,7 +74,7 @@ class _Track:
     def is_confirmed(self):
         return True
 
-    def to_ltrb(self):
+    def to_ltrb(self, orig=False, orig_strict=False):
         x, y, w, h = self._bbox
         return (x, y, x + w, y + h)
 
