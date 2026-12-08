@@ -176,3 +176,24 @@ Output definitions and failure behaviors: [output-and-failure-semantics.md](outp
 ## 7. Mode-specific acceptance considerations
 
 Every future video behavior change must define behavior for normal vs fast, zoom on vs off, `longest` vs `largest`, no detector bboxes, zero pose results, disappearing target, multi-person collisions, target bbox/pose mismatch, invalid video metadata, missing weights and failed writer creation. Declare whether frame numbering, track identity, score history, GUI and best-shot tie handling change. Add mock/CPU tests first and retain separate real-footage acceptance criteria.
+
+## 8. Two-pass rendering (VID-09)
+
+**Accepted (to-be), 2026-12-08.** Ski trails need the whole clip before the first frame is drawn (they are smoothed with past and future samples), and stabilized framing smooths the crop over time. Both therefore use a two-pass run. Owners: [ski-trajectory.md](ski-trajectory.md) and [zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01).
+
+**When.** A normal-mode video run is two-pass when `--ski-trajectory` or `--stabilize` is given. Every other run keeps the one-pass loop of §4 unchanged.
+
+**Pass 1 (analysis).** Decode every frame with the run's capture and perform steps 1–4 of §4 exactly as in a one-pass run: detection, Deep SORT, pose per detected box, target selection and pose association. The `longest` pre-scan (§3) runs before pass 1 as usual. Pass 1 also estimates camera motion on every frame ([ski-trajectory.md §4](ski-trajectory.md#4-camera-motion-and-segments-ski-03)) and, with `--ski-trajectory`, observes the skis. It keeps one record per frame: the selected box (clipped where it is used), whether it was matched, the target identity, the selected pose's landmarks, boxes and torso centre (no mesh or other backend payload), the analysis, the motion estimate and the ski observation. The frame's detection boxes are used for the motion estimate in the same frame and are not kept. It writes no video frame. The progress bar is labelled `Analyzing`.
+
+**Between the passes.** Smooth the ski tracks ([ski-trajectory.md §5](ski-trajectory.md#5-smoothing-and-trails-ski-04)) and compute the stabilized crops when requested. An interrupt here behaves like one in pass 1; an unexpected error is reported as occurring between the analysis and render passes.
+
+**Pass 2 (render).** Open the input again with a new capture and decode frames in order. Frame `n` is rendered from record `n` only: the same output transform rules as §4 step 5 (or the stabilized crop), the target overlay and panel from the stored pose and analysis, plus the ski overlay. Frames are written, the best shot is chosen (same strict-`>` rule on the stored scores, from the pass-2 rendered frame) and the GUI preview is shown in this pass. The progress bar is labelled `Rendering`.
+
+- Selection, analysis, scores and the best-shot frame number are identical to the one-pass run of the same input and options without `--ski-trajectory` / `--stabilize`. Only the rendered pixels differ.
+- If pass 2 decodes fewer frames than pass 1, the run logs a warning with both counts and finishes with the frames rendered; extra frames decoded in pass 2 are not rendered. Zero rendered frames raise `VideoOutputError` as in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract).
+- The writer is opened and the input copied before pass 1, as for one-pass runs.
+- An interrupt (`KeyboardInterrupt`) in pass 1 ends the run with zero written frames and raises `ProcessingInterrupted` (exit 130); pass 2 does not run. An interrupt in pass 2 finalises the frames written so far and writes the ski sidecar, then raises `ProcessingInterrupted`. The GUI `q` key exists only in pass 2.
+- Unexpected exceptions report the stage as `analysis pass` or `render pass` with the frame number, keep partial outputs and exit 1. Both captures are released in `finally`.
+- Cost: every frame is decoded twice; `--ski-trajectory` adds one segmentation inference per matched frame; camera motion adds optical flow on a ≤ 960 px image. Memory grows linearly with the frame count by one small record per frame. These costs are not yet measured on the product path.
+
+**Acceptance.** Mocked CPU tests: a two-pass run opens a second capture, writes as many frames as a one-pass run, keeps the same per-frame analyses and best-shot frame number, renders frame `n` from record `n`, handles a shorter second decode, and finalises on an interrupt in either pass.

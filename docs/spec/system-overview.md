@@ -59,7 +59,7 @@ The graph is conceptual, not a promise that all modes run each stage. Target sel
 
 Regular processing backends are `yolo26` (default), `yolo11`, and `sam3d`; `rtmw3d` is **comparison-only**. Device and dependency constraints are in [pose-backends-and-data-contracts.md](pose-backends-and-data-contracts.md).
 
-Video output defaults to the decoded source dimensions. The opt-in `--video-format portrait` and `--center-person` options change only the rendered canvas and its filename, never detection, target choice, analysis or frame count; their contract is [mobile-video-and-centering.md](mobile-video-and-centering.md).
+Video output defaults to the decoded source dimensions. The opt-in `--video-format portrait` and `--center-person` options change only the rendered canvas and its filename, never detection, target choice, analysis or frame count; their contract is [mobile-video-and-centering.md](mobile-video-and-centering.md). The opt-in `--ski-trajectory` ([ski-trajectory.md](ski-trajectory.md)) and `--stabilize` ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) options make a normal-mode run two-pass ([video-processing.md §8](video-processing.md#8-two-pass-rendering-vid-09)): pass 1 analyses every frame, pass 2 renders. They do not change detection, target choice, analysis or frame count either.
 
 ## 5. Component ownership
 

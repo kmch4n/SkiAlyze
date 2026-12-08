@@ -1,22 +1,33 @@
 # CLI and configuration contract
 
-**Status:** Observed as-is, except §1.1 (`--high` deprecation, accepted and implemented, [#4](https://github.com/kmch4n/SkiSense/issues/4)) and §3.1 (accepted and implemented, [#26](https://github.com/kmch4n/SkiSense/issues/26)). **Code:** `run.py`, `compare.py`, `src/skisense/config.py`, `src/skisense/backends/__init__.py`, `src/skisense/main.py`.
+**Status:** Observed as-is, except §1.1 (`--high` deprecation, accepted and implemented, [#4](https://github.com/kmch4n/SkiSense/issues/4)) and §3.1 (accepted and implemented, [#26](https://github.com/kmch4n/SkiSense/issues/26)). §1.2 and the video options added on 2026-12-08 are accepted (to-be). **Code:** `run.py`, `compare.py`, `src/skisense/config.py`, `src/skisense/backends/__init__.py`, `src/skisense/main.py`.
 
 ## 1. `run.py` command surface
 
 ```text
 python run.py [--high] [--fast] [--target-mode {longest,largest}]
-              [--pose-backend {yolo26,sam3d,yolo11}] [--image] [input_file]
+              [--pose-backend {yolo26,sam3d,yolo11}] [--image]
+              [--video-format {source,portrait}] [--center-person]
+              [--zoom-ratio R] [--zoom-max-scale S] [--stabilize]
+              [--no-box] [--no-skeleton] [--no-info-panel]
+              [--ski-trajectory] [--no-ski-trails] [--no-ski-lines] [--no-ski-panorama]
+              [input_file]
 ```
 
 | Argument | Default / current behavior | Validation and limits |
 | --- | --- | --- |
 | `input_file` | `video.mp4` for video; `image.jpg` for image, under `input/` | Actual path made by `os.path.join(INPUT_DIR, filename)`; absolute input overrides prefix |
-| `--image` | False; calls `process_image` if present | Cannot combine with `--high`, `--fast`, or `--target-mode` |
+| `--image` | False; calls `process_image` if present | Cannot combine with `--high`, `--fast`, `--target-mode` or any other video-only option below |
 | `--fast` | False; invokes backend full-frame inference in video mode | Cannot combine with `--high`; `longest` still runs the YOLOv8x + Deep SORT pre-scan; under `sam3d` a single-person whole-image mode without a person detector, and `--help` says so ([video-processing §5.1](video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)) |
 | `--high` | False. **Deprecated, no effect** (§1.1) | Video-only; still rejected with `--image` and `--fast`; [#4](https://github.com/kmch4n/SkiSense/issues/4) |
 | `--target-mode` | `None`, resolved to `SKISENSE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
 | `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; an explicit value bypasses an invalid `.env` backend (§3.1); constructor errors still possible |
+| `--video-format`, `--center-person` | `source`, off | Video-only; [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility-mob-01) |
+| `--zoom-ratio`, `--zoom-max-scale` | `None`, resolved from `.env` | Video-only; §1.2 |
+| `--stabilize` | off | Video-only, normal mode, not with `--center-person`; two-pass smoothed framing ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) |
+| `--no-box`, `--no-skeleton`, `--no-info-panel` | drawn | Video-only; hide one overlay ([zoom-and-rendering.md §10](zoom-and-rendering.md#10-overlay-visibility-options-ovl-01)) |
+| `--ski-trajectory` | off | Video-only, normal mode; per-ski trails, lines and panoramas ([ski-trajectory.md](ski-trajectory.md)) |
+| `--no-ski-trails`, `--no-ski-lines`, `--no-ski-panorama` | on with `--ski-trajectory` | Require `--ski-trajectory` ([ski-trajectory.md §2](ski-trajectory.md#2-public-options-and-mode-matrix-ski-01)) |
 
 Argument combinations forbidden by the CLI are rejected with `argparse.parser.error` (exit code 2). Run outcomes map to exit codes as specified in [output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) ([#24](https://github.com/kmch4n/SkiSense/issues/24)):
 
@@ -40,6 +51,16 @@ Argument combinations forbidden by the CLI are rejected with `argparse.parser.er
 
 *Observed before #4:* the help text advertised a "high precision mode (frame interpolation)", and the run only logged a Japanese message saying interpolation was planned. The processing path was unchanged.
 
+### 1.2 Zoom amount for one run (CLI-03)
+
+**Accepted (to-be), 2026-12-08.** The user wants to set how large the skier appears, in particular in portrait output, without editing `.env`.
+
+- `--zoom-ratio R` overrides `SKISENSE_ZOOM_TARGET_AREA_RATIO` for this run: the requested share of the output area the selected box should fill before the fit cap. `R` must be a finite float in `[0.05, 0.95]`.
+- `--zoom-max-scale S` overrides `SKISENSE_ZOOM_MAX_SCALE`: the upper bound of the requested magnification. `S` must be a finite float in `[1, 20]`.
+- Out-of-range or non-numeric values are argparse errors (exit 2). Both are video-only (exit 2 with `--image`).
+- They feed the existing renderer rules unchanged: default zoomed source output ([zoom-and-rendering.md §8](zoom-and-rendering.md#8-default-zoom-framing-zoom-01-accepted-to-be)), portrait (where the 0.75 multiplier and the per-axis fit cap still apply) and strict centring ([mobile-video-and-centering.md §3](mobile-video-and-centering.md#3-geometry-and-target-loss-behavior-mob-02)), and through it stabilized framing. With source output and `SKISENSE_ZOOM_ENABLED=false` there is no zoom and they have no effect.
+- The run log reports the effective ratio and maximum scale.
+
 Examples:
 
 ```bash
@@ -47,6 +68,8 @@ python run.py
 python run.py ski.mp4 --target-mode longest
 python run.py ski.mp4 --fast --pose-backend yolo26
 python run.py skier.png --image --pose-backend sam3d
+python run.py ski.mp4 --video-format portrait --zoom-ratio 0.2
+python run.py ski.mp4 --ski-trajectory --video-format portrait --stabilize --no-box
 python compare.py ski.mp4 --frames 30,90 --models yolo11,yolo26
 ```
 
@@ -141,6 +164,12 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 | `SKISENSE_ZOOM_PADDING` | `1.0` | Float [0.5,5]; **accepted but unused** legacy setting |
 | `SKISENSE_ZOOM_TARGET_AREA_RATIO` | `0.35` | Float [0.05,0.95]; target bbox proportion in output area |
 | `SKISENSE_ZOOM_MAX_SCALE` | `5.0` | Float [1,20]; upper bound on dynamic zoom |
+| `SKISENSE_STABILIZE_CENTER_SEC` | `0.07` | Float [0,1]; `--stabilize` chest smoothing ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) |
+| `SKISENSE_STABILIZE_ZOOM_SEC` | `0.5` | Float [0,5]; `--stabilize` zoom smoothing |
+| `SKISENSE_STABILIZE_MAX_EXTRA_ZOOM` | `1.5` | Float [1,4]; `--stabilize` extra zoom to keep the chest centred |
+| `SKISENSE_SKI_SEG_MODEL` | `yolo26x-seg.pt` | String filename under `models/` ([ski-trajectory.md §2](ski-trajectory.md#2-public-options-and-mode-matrix-ski-01)) |
+| `SKISENSE_SKI_SEG_CONFIDENCE` | `0.15` | Float [0,1]; `skis` instance confidence |
+| `SKISENSE_SKI_SMOOTH_SEC` | `0.07` | Float [0,1]; ski trail smoothing time scale |
 
 `YOLO_MODEL = "yolov8x.pt"` is a fixed Python constant for person detection, **not** an environment variable. `MODEL_DIR`, `INPUT_DIR`, and `OUTPUT_DIR` derive from the repository root; they are not configurable by `.env`.
 
@@ -168,7 +197,7 @@ Compatibility: `quantize` is not accepted by Ultralytics releases older than the
 
 ## 6. Operational dependencies
 
-Install a matching PyTorch and torchvision pair separately, then `requirements.txt` (OpenCV, NumPy, Ultralytics, Deep SORT, tqdm, python-dotenv). YOLOv8x detector weights are loaded from `models/yolov8x.pt` (no explicit auto-download setup in `load_yolo_model`); YOLO pose weights are downloaded into `models/` when absent. `sam3d` additionally needs `requirements-sam3d.txt`, a compatible `external/sam-3d-body/` checkout, CUDA and approved Hugging Face access. RTMW3D comparison needs `rtmlib` and ONNX Runtime. Detailed installation caveats: [../sam3d_setup.md](../sam3d_setup.md).
+Install a matching PyTorch and torchvision pair separately, then `requirements.txt` (OpenCV, NumPy, SciPy, Ultralytics, Deep SORT, tqdm, python-dotenv). SciPy (`>=1.10`, for `make_smoothing_spline`) is used only by `--ski-trajectory` and `--stabilize`. YOLOv8x detector weights are loaded from `models/yolov8x.pt` (no explicit auto-download setup in `load_yolo_model`); YOLO pose weights are downloaded into `models/` when absent. `sam3d` additionally needs `requirements-sam3d.txt`, a compatible `external/sam-3d-body/` checkout, CUDA and approved Hugging Face access. RTMW3D comparison needs `rtmlib` and ONNX Runtime. Detailed installation caveats: [../sam3d_setup.md](../sam3d_setup.md).
 
 ## 7. Compatibility rules
 
