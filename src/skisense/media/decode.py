@@ -12,6 +12,7 @@ import math
 import re
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
@@ -26,6 +27,7 @@ from . import (
     LIMIT_EXCEEDED,
     Limits,
     MediaRejected,
+    MediaTimeout,
 )
 from .frame_map import (
     FRAME_MAP_FILENAME,
@@ -197,10 +199,72 @@ def validate_timeline(
     return timestamps
 
 
+class _InactivityWatchdog:
+    """Kill a child that leaves a read waiting longer than ``limit`` seconds.
+
+    The clock runs only between :meth:`arm` and :meth:`disarm`, that is while
+    the media layer waits for the child's next frame, so time spent encoding
+    and writing frames does not count, and each frame restarts it (#65).
+    """
+
+    def __init__(self, process: subprocess.Popen, limit: float, stage: str) -> None:
+        self._process = process
+        self.limit = limit
+        self._stage = stage
+        self._lock = threading.Lock()
+        self._deadline: Optional[float] = None
+        self._stopped = threading.Event()
+        self.expired = False
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+        self._thread.start()
+
+    def arm(self) -> None:
+        with self._lock:
+            self._deadline = time.monotonic() + self.limit
+
+    def disarm(self) -> None:
+        with self._lock:
+            self._deadline = None
+
+    def _watch(self) -> None:
+        interval = min(0.5, self.limit / 5)
+        while not self._stopped.wait(interval):
+            with self._lock:
+                late = self._deadline is not None and time.monotonic() > self._deadline
+            if late:
+                self.expired = True
+                if self._process.poll() is None:
+                    self._process.kill()
+                return
+
+    def stop(self) -> None:
+        self._stopped.set()
+        self._thread.join(timeout=5)
+
+    def timeout(self) -> MediaTimeout:
+        return MediaTimeout(
+            f"The {self._stage} made no progress for {self.limit:g} s."
+        )
+
+    def wait(self) -> int:
+        """Wait for the child to exit after its output ended, within ``limit``."""
+        try:
+            return self._process.wait(timeout=self.limit)
+        except subprocess.TimeoutExpired:
+            self.expired = True
+            self._process.kill()
+            self._process.wait()
+            raise self.timeout() from None
+
+
 def source_frame_pts(
     path: Path, tools: FfmpegTools, limits: Limits = ALPHA_LIMITS
 ) -> List[int]:
-    """Stream each best-effort PTS and stop before storing an excess frame."""
+    """Stream each best-effort PTS and stop before storing an excess frame.
+
+    A wait longer than ``limits.stream_inactivity_timeout_s`` for the next
+    line, or for the exit after the last one, is ``MEDIA_TIMEOUT`` (#65).
+    """
     process = subprocess.Popen(
         [
             tools.ffprobe, "-v", "error", "-select_streams", "v:0",
@@ -211,9 +275,20 @@ def source_frame_pts(
         text=True, encoding="utf-8", errors="replace", bufsize=1,
     )
     assert process.stdout is not None
+    watchdog = _InactivityWatchdog(
+        process, limits.stream_inactivity_timeout_s, "frame inspection"
+    )
+    lines = iter(process.stdout)
     timestamps: List[int] = []
     try:
-        for line in process.stdout:
+        while True:
+            watchdog.arm()
+            line = next(lines, None)
+            watchdog.disarm()
+            if watchdog.expired:
+                raise watchdog.timeout()
+            if line is None:
+                break
             # The CSV writer can append first-frame H.264 side-data after a
             # comma even when only the frame PTS was requested.
             value = line.partition(",")[0].strip()
@@ -233,15 +308,18 @@ def source_frame_pts(
                     LIMIT_EXCEEDED,
                     f"The clip has more than {limits.max_frames} frames.",
                 )
-        if process.wait() != 0:
+        if watchdog.wait() != 0:
             raise MediaRejected(CORRUPT_MEDIA, "The clip's frames could not be read.")
         return timestamps
-    except BaseException:
+    except BaseException as exc:
         if process.poll() is None:
             process.kill()
         process.wait()
+        if watchdog.expired and not isinstance(exc, MediaTimeout):
+            raise watchdog.timeout() from exc
         raise
     finally:
+        watchdog.stop()
         process.stdout.close()
 
 
@@ -276,7 +354,9 @@ class _DecodeSession:
     at zero (#61).
     """
 
-    def __init__(self, source: Path, tools: FfmpegTools, size: CanonicalSize) -> None:
+    def __init__(self, source: Path, tools: FfmpegTools, size: CanonicalSize,
+                 inactivity_timeout_s: float = ALPHA_LIMITS.stream_inactivity_timeout_s,
+                 ) -> None:
         self._size = size
         self._frame_bytes = size.width * size.height * 3
         self._stderr_chunks: List[bytes] = []
@@ -294,6 +374,9 @@ class _DecodeSession:
         assert self._process.stderr is not None
         self._reader = threading.Thread(target=self._drain, daemon=True)
         self._reader.start()
+        self._watchdog = _InactivityWatchdog(
+            self._process, inactivity_timeout_s, "decoder"
+        )
 
     def _drain(self) -> None:
         for line in iter(self._process.stderr.readline, b""):
@@ -302,7 +385,11 @@ class _DecodeSession:
     def frames(self):
         """Yield each decoded frame as a ``(height, width, 3)`` BGR array."""
         while True:
+            self._watchdog.arm()
             payload = _read_exactly(self._process.stdout, self._frame_bytes)
+            self._watchdog.disarm()
+            if self._watchdog.expired:
+                raise self._watchdog.timeout()
             if payload is None:
                 return
             if len(payload) != self._frame_bytes:
@@ -316,7 +403,10 @@ class _DecodeSession:
     def finish(self) -> List[int]:
         """Close the pass and return the ``showinfo`` presentation timestamps."""
         self._process.stdout.close()
-        returncode = self._process.wait()
+        try:
+            returncode = self._watchdog.wait()
+        finally:
+            self._watchdog.stop()
         self._reader.join(timeout=10)
         self._process.stderr.close()
         stderr_text = b"".join(self._stderr_chunks).decode("utf-8", "replace")
@@ -330,6 +420,7 @@ class _DecodeSession:
         stderr is closed only after the drain thread has exited: closing it
         while ``_drain`` is inside ``readline`` raises in that thread (#55).
         """
+        self._watchdog.stop()
         if self._process.poll() is None:
             self._process.kill()
         stdout = self._process.stdout
@@ -394,7 +485,8 @@ def decode_preparation(
                 # error stays the one that propagates.
                 break
 
-    session = _DecodeSession(source_path, tools, size)
+    session = _DecodeSession(source_path, tools, size,
+                             limits.stream_inactivity_timeout_s)
     try:
         for index, image in enumerate(session.frames()):
             if index >= len(pts_list):

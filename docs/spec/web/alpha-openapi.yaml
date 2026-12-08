@@ -133,6 +133,7 @@ paths:
         "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "503": { $ref: "#/components/responses/MediaTimeout" }
         "507": { $ref: "#/components/responses/StorageFull" }
     get:
       operationId: listAssets
@@ -518,6 +519,7 @@ components:
     TooLarge: { description: Enforced upload size exceeded., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     UnsupportedMedia: { description: Media class is not supported., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     Unprocessable: { description: Invalid fields or corrupt media., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    MediaTimeout: { description: "ffprobe exceeded its time limit while probing (code MEDIA_TIMEOUT, retryable); not a corrupt-media verdict.", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
     InvalidRange:
       description: Byte range is invalid or unsatisfiable; code INVALID_RANGE.
       headers:
@@ -773,6 +775,7 @@ components:
         - STORAGE_FULL
         - WORKER_INTERRUPTED
         - JOB_TIMEOUT
+        - MEDIA_TIMEOUT
         - FRAME_UNAVAILABLE
         - INVALID_RANGE
         - INTERNAL_ERROR

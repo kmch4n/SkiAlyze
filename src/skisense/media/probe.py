@@ -23,6 +23,7 @@ from . import (
     LIMIT_EXCEEDED,
     Limits,
     MediaRejected,
+    MediaTimeout,
     MediaToolsUnavailable,
     UNSUPPORTED_MEDIA,
 )
@@ -78,8 +79,13 @@ def _reject(code: str, message: str) -> "MediaRejected":
     return MediaRejected(code, message)
 
 
+def _seconds(value: float) -> str:
+    return f"{value:g} s"
+
+
 def resolve_tools(ffmpeg: Optional[str] = None,
-                  ffprobe: Optional[str] = None) -> FfmpegTools:
+                  ffprobe: Optional[str] = None,
+                  timeout_s: float = ALPHA_LIMITS.version_timeout_s) -> FfmpegTools:
     """Resolve both executables and record version and build configuration.
 
     WEB-ALPHA-02 keeps FFmpeg external: nothing here downloads or bundles it.
@@ -98,10 +104,16 @@ def resolve_tools(ffmpeg: Optional[str] = None,
 
     # Read bytes and decode UTF-8 ourselves: text mode would use the locale
     # encoding (cp932 on Japanese Windows), not what FFmpeg writes (#62).
-    result = subprocess.run(
-        [ffmpeg_path, "-hide_banner", "-version"],
-        capture_output=True,
-    )
+    # ``subprocess.run`` kills and reaps the child when the limit expires.
+    try:
+        result = subprocess.run(
+            [ffmpeg_path, "-hide_banner", "-version"],
+            capture_output=True, timeout=timeout_s,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise MediaTimeout(
+            f"The FFmpeg version check did not finish within {_seconds(timeout_s)}."
+        ) from exc
     try:
         report = result.stdout.decode("utf-8", "strict")
     except UnicodeDecodeError as exc:
@@ -124,21 +136,29 @@ def resolve_tools(ffmpeg: Optional[str] = None,
     )
 
 
-def run_ffprobe(path: Path, tools: FfmpegTools) -> Dict[str, Any]:
+def run_ffprobe(path: Path, tools: FfmpegTools,
+                limits: Limits = ALPHA_LIMITS) -> Dict[str, Any]:
     """Return the ffprobe document for ``path``.
 
     A nonzero exit or unparseable output is ``CORRUPT_MEDIA``: the file
     exists but cannot be read as media. ffprobe writes UTF-8 JSON, so the
     bytes are decoded as UTF-8 rather than in the locale encoding, which on
     Japanese Windows is cp932 and fails on a non-ASCII name or tag (#62).
+    Exceeding ``limits.probe_timeout_s`` is ``MEDIA_TIMEOUT`` (#65).
     """
-    result = subprocess.run(
-        [
-            tools.ffprobe, "-v", "error", "-show_streams", "-show_format",
-            "-of", "json", str(path),
-        ],
-        capture_output=True,
-    )
+    try:
+        result = subprocess.run(
+            [
+                tools.ffprobe, "-v", "error", "-show_streams", "-show_format",
+                "-of", "json", str(path),
+            ],
+            capture_output=True, timeout=limits.probe_timeout_s,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise MediaTimeout(
+            "The media inspection did not finish within "
+            f"{_seconds(limits.probe_timeout_s)}."
+        ) from exc
     if result.returncode != 0:
         raise _reject(CORRUPT_MEDIA, "The file could not be inspected as media.")
     try:
@@ -441,7 +461,7 @@ def probe_asset(
     if not source.is_file():
         raise _reject(UNSUPPORTED_MEDIA, "The file does not exist.")
     byte_length, digest = hash_source(source, limits)
-    document = run_ffprobe(source, tools)
+    document = run_ffprobe(source, tools, limits)
     return replace(
         classify_probe(
             document, filename=source.name, byte_length=byte_length, limits=limits
