@@ -96,14 +96,22 @@ def resolve_tools(ffmpeg: Optional[str] = None,
             f"Required executable(s) not found: {', '.join(missing)}"
         )
 
+    # Read bytes and decode UTF-8 ourselves: text mode would use the locale
+    # encoding (cp932 on Japanese Windows), not what FFmpeg writes (#62).
     result = subprocess.run(
         [ffmpeg_path, "-hide_banner", "-version"],
-        capture_output=True, text=True,
+        capture_output=True,
     )
-    if result.returncode != 0 or not result.stdout.strip():
+    try:
+        report = result.stdout.decode("utf-8", "strict")
+    except UnicodeDecodeError as exc:
+        raise MediaToolsUnavailable(
+            "ffmpeg reported a version that is not UTF-8"
+        ) from exc
+    if result.returncode != 0 or not report.strip():
         raise MediaToolsUnavailable("ffmpeg did not report a version")
 
-    lines = result.stdout.splitlines()
+    lines = report.splitlines()
     version = lines[0].strip()
     build_config = next(
         (line.strip() for line in lines if line.startswith("configuration:")), ""
@@ -120,20 +128,22 @@ def run_ffprobe(path: Path, tools: FfmpegTools) -> Dict[str, Any]:
     """Return the ffprobe document for ``path``.
 
     A nonzero exit or unparseable output is ``CORRUPT_MEDIA``: the file
-    exists but cannot be read as media.
+    exists but cannot be read as media. ffprobe writes UTF-8 JSON, so the
+    bytes are decoded as UTF-8 rather than in the locale encoding, which on
+    Japanese Windows is cp932 and fails on a non-ASCII name or tag (#62).
     """
     result = subprocess.run(
         [
             tools.ffprobe, "-v", "error", "-show_streams", "-show_format",
             "-of", "json", str(path),
         ],
-        capture_output=True, text=True,
+        capture_output=True,
     )
     if result.returncode != 0:
         raise _reject(CORRUPT_MEDIA, "The file could not be inspected as media.")
     try:
-        document = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
+        document = json.loads(result.stdout.decode("utf-8", "strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise _reject(
             CORRUPT_MEDIA, "The media inspection output could not be read."
         ) from exc
