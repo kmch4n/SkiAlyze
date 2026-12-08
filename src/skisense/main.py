@@ -12,6 +12,8 @@ from .config import (
     TARGET_SELECTION_MODE, LONGEST_MIN_HEIGHT_RATIO, TARGET_COAST_FRAMES,
     ZOOM_ENABLED,
     ZOOM_TARGET_AREA_RATIO, ZOOM_MAX_SCALE,
+    STABILIZE_CENTER_SEC, STABILIZE_ZOOM_SEC, STABILIZE_MAX_EXTRA_ZOOM,
+    SKI_SEG_MODEL, SKI_SEG_CONFIDENCE, SKI_SMOOTH_SEC,
     YOLO_CONFIDENCE, DEEPSORT_MAX_AGE, DEEPSORT_N_INIT,
     POSE_VISIBILITY_THRESHOLD, POSE_VISIBILITY_THRESHOLD_LEGS,
 )
@@ -28,7 +30,21 @@ from .errors import (
     UnsupportedModeError,
     VideoOutputError,
 )
+from .camera_motion import CameraMotionTracker, segment_lengths
 from .pose_topology import MHR_BODY, PoseTopology
+from .ski_tracking import SkiObserver, entry_ankles, load_ski_segmenter
+from .stabilized_framing import FramingInput, StabilizeSettings, stabilized_crops
+from .two_pass import (
+    FrameRecord,
+    PanoramaBuilder,
+    SkiLayer,
+    SkiTracks,
+    coverage_summary,
+    overlay_thickness,
+    ski_trajectory_document,
+    slim_entry,
+    write_json,
+)
 from .target_selection import StickyLargestTargetSelector, usable_box
 from .video_render import (
     FrameTransform,
@@ -354,17 +370,30 @@ def draw_bbox_on_zoomed_frame(frame, bbox, zoom_info):
         cv2.rectangle(frame, pt1, pt2, (255, 0, 0), 2)
 
 
-def draw_target_overlay(frame, target_bbox, target_entry, zoom_info):
+@dataclass(frozen=True)
+class OverlayOptions:
+    """Which target overlays are drawn (zoom-and-rendering.md §10, OVL-01)."""
+
+    box: bool = True
+    skeleton: bool = True
+    info_panel: bool = True
+
+
+DEFAULT_OVERLAY = OverlayOptions()
+
+
+def draw_target_overlay(frame, target_bbox, target_entry, zoom_info,
+                        overlay: OverlayOptions = DEFAULT_OVERLAY):
     """Draw only the selected skier overlay on the output frame."""
     if target_entry is not None:
         overlay_bbox = target_entry.get("detection_bbox", target_entry["bbox"])
     else:
         overlay_bbox = target_bbox
 
-    if overlay_bbox is not None:
+    if overlay_bbox is not None and overlay.box:
         draw_bbox_on_zoomed_frame(frame, overlay_bbox, zoom_info)
 
-    if target_entry is not None:
+    if target_entry is not None and overlay.skeleton:
         draw_landmarks_on_zoomed_frame(
             frame,
             target_entry["landmarks"],
@@ -377,6 +406,7 @@ def draw_target_overlay(frame, target_bbox, target_entry, zoom_info):
 def draw_target_overlay_with_transform(
     frame, target_bbox, target_entry, transform: FrameTransform,
     source_width: int, source_height: int,
+    overlay: OverlayOptions = DEFAULT_OVERLAY,
 ):
     """Draw the selected target with the image's source-to-output mapping."""
     if target_entry is not None:
@@ -384,7 +414,7 @@ def draw_target_overlay_with_transform(
     else:
         overlay_bbox = target_bbox
     visible = clip_bbox_to_source(overlay_bbox, source_width, source_height)
-    if visible is not None:
+    if visible is not None and overlay.box:
         x, y, box_w, box_h = visible
         left, top = transform.map_point(x, y)
         right, bottom = transform.map_point(x + box_w, y + box_h)
@@ -394,7 +424,7 @@ def draw_target_overlay_with_transform(
             pt2 = (min(width - 1, int(right)), min(height - 1, int(bottom)))
             cv2.rectangle(frame, pt1, pt2, (255, 0, 0), 2)
 
-    if target_entry is None:
+    if target_entry is None or not overlay.skeleton:
         return
     landmarks = target_entry["landmarks"]
     bx, by, bw, bh = target_entry["bbox"]
@@ -918,6 +948,7 @@ def process_fast_frame(
     require_target: bool = False,
     video_renderer: Optional[VideoRenderer] = None,
     target_matched: bool = True,
+    overlay: OverlayOptions = DEFAULT_OVERLAY,
 ):
     """Process one frame with full-frame pose inference only.
 
@@ -946,12 +977,13 @@ def process_fast_frame(
         transform = video_renderer.next_transform(zoom_bbox, target_center)
         output_frame = transform.render(frame)
         draw_target_overlay_with_transform(
-            output_frame, zoom_bbox, primary_entry, transform, width, height,
+            output_frame, zoom_bbox, primary_entry, transform, width, height, overlay,
         )
-        draw_info_panel(
-            output_frame, current_analysis,
-            portrait=video_renderer.options.format == "portrait",
-        )
+        if overlay.info_panel:
+            draw_info_panel(
+                output_frame, current_analysis,
+                portrait=video_renderer.options.format == "portrait",
+            )
         return output_frame, current_analysis
     if zoom_tracker is not None:
         if zoom_bbox is None and primary_entry is not None:
@@ -969,53 +1001,86 @@ def process_fast_frame(
         output_frame = frame.copy()
         zoom_info = identity_zoom_info(width, height)
 
-    draw_target_overlay(output_frame, zoom_bbox, primary_entry, zoom_info)
-    draw_info_panel(output_frame, current_analysis)
+    draw_target_overlay(output_frame, zoom_bbox, primary_entry, zoom_info, overlay)
+    if overlay.info_panel:
+        draw_info_panel(output_frame, current_analysis)
     return output_frame, current_analysis
 
 
-def process_normal_frame(
-    frame,
+def select_normal_target(
     pose_results: list[tuple[dict, dict]],
-    zoom_tracker,
     width: int,
     height: int,
     target_bbox: Optional[BBox],
-    video_renderer: Optional[VideoRenderer] = None,
     target_matched: bool = True,
-):
-    """Render one normal-mode frame for an already selected target bbox.
+) -> Tuple[Optional[dict], Optional[dict]]:
+    """Return ``(entry, analysis)`` of the selected target's own pose.
 
-    The target is chosen before this call and independently of zoom, so the
-    panel, bbox and skeleton always describe the same matched pose. Zoom
-    only changes the crop. A coasting target (``target_matched=False``) has
-    no pose; its predicted box is still drawn (§3.4, #71).
+    A coasting target (``target_matched=False``) has no pose (§3.4, #71).
     """
     target_result = (
         pose_for_selected_detection(pose_results, target_bbox, width, height)
         if target_matched else None
     )
-    target_entry = target_result[0] if target_result is not None else None
-    analysis = target_result[1] if target_result is not None else None
+    if target_result is None:
+        return None, None
+    return target_result[0], target_result[1]
 
+
+def transform_mapper(transform: Optional[FrameTransform]) -> Callable[[np.ndarray], np.ndarray]:
+    """Vectorised source-to-output point mapping; the identity without a transform."""
+    if transform is None:
+        return lambda points: np.asarray(points, float)
+    x1, y1, x2, y2 = transform.crop_xyxy
+    scale = np.array([transform.output_width / (x2 - x1), transform.output_height / (y2 - y1)])
+    offset = np.array([x1, y1])
+    return lambda points: (np.asarray(points, float) - offset) * scale
+
+
+def render_normal_frame(
+    frame,
+    zoom_tracker,
+    width: int,
+    height: int,
+    target_bbox: Optional[BBox],
+    target_entry: Optional[dict],
+    analysis: Optional[dict],
+    video_renderer: Optional[VideoRenderer] = None,
+    overlay: OverlayOptions = DEFAULT_OVERLAY,
+    transform: Optional[FrameTransform] = None,
+    ski_layer=None,
+):
+    """Render one normal-mode frame for an already selected target and pose.
+
+    ``transform`` replaces the renderer's own crop (stabilized framing,
+    zoom-and-rendering.md §9). ``ski_layer`` draws the ski trails under the
+    body overlay and the ski lines and points over it (ski-trajectory.md §5).
+    """
     if video_renderer is not None:
         target_bbox = clip_bbox_to_source(target_bbox, width, height)
         if target_bbox is None:
             target_entry = None
             analysis = None
-        target_center = (
-            frame_center_from_entry(target_entry)
-            if target_entry is not None else None
-        )
-        transform = video_renderer.next_transform(target_bbox, target_center)
+        if transform is None:
+            target_center = (
+                frame_center_from_entry(target_entry)
+                if target_entry is not None else None
+            )
+            transform = video_renderer.next_transform(target_bbox, target_center)
         output_frame = transform.render(frame)
+        mapper = transform_mapper(transform)
+        if ski_layer is not None:
+            ski_layer.draw_under(output_frame, mapper)
         draw_target_overlay_with_transform(
-            output_frame, target_bbox, target_entry, transform, width, height,
+            output_frame, target_bbox, target_entry, transform, width, height, overlay,
         )
-        draw_info_panel(
-            output_frame, analysis,
-            portrait=video_renderer.options.format == "portrait",
-        )
+        if ski_layer is not None:
+            ski_layer.draw_over(output_frame, mapper)
+        if overlay.info_panel:
+            draw_info_panel(
+                output_frame, analysis,
+                portrait=video_renderer.options.format == "portrait",
+            )
         return output_frame, analysis
     if zoom_tracker is not None:
         target_center = (
@@ -1030,10 +1095,111 @@ def process_normal_frame(
     else:
         output_frame = frame.copy()
         zoom_info = identity_zoom_info(width, height)
+        if ski_layer is not None:
+            ski_layer.draw_under(output_frame, transform_mapper(None))
 
-    draw_target_overlay(output_frame, target_bbox, target_entry, zoom_info)
-    draw_info_panel(output_frame, analysis)
+    draw_target_overlay(output_frame, target_bbox, target_entry, zoom_info, overlay)
+    if ski_layer is not None and zoom_tracker is None:
+        ski_layer.draw_over(output_frame, transform_mapper(None))
+    if overlay.info_panel:
+        draw_info_panel(output_frame, analysis)
     return output_frame, analysis
+
+
+def process_normal_frame(
+    frame,
+    pose_results: list[tuple[dict, dict]],
+    zoom_tracker,
+    width: int,
+    height: int,
+    target_bbox: Optional[BBox],
+    video_renderer: Optional[VideoRenderer] = None,
+    target_matched: bool = True,
+    overlay: OverlayOptions = DEFAULT_OVERLAY,
+):
+    """Render one normal-mode frame for an already selected target bbox.
+
+    The target is chosen before this call and independently of zoom, so the
+    panel, bbox and skeleton always describe the same matched pose. Zoom
+    only changes the crop. A coasting target (``target_matched=False``) has
+    no pose; its predicted box is still drawn (§3.4, #71).
+    """
+    target_entry, analysis = select_normal_target(
+        pose_results, width, height, target_bbox, target_matched,
+    )
+    return render_normal_frame(
+        frame, zoom_tracker, width, height, target_bbox, target_entry, analysis,
+        video_renderer, overlay,
+    )
+
+
+def analyze_normal_frame(
+    frame,
+    current_frame: int,
+    fps: float,
+    yolo_model,
+    yolo_device,
+    yolo_half: bool,
+    tracker,
+    pose_backend,
+    target_plan: Optional[TargetTrackPlan],
+    active_target_mode: str,
+    target_selector: StickyLargestTargetSelector,
+):
+    """Detection, tracking, pose and target selection of one frame (§4 steps 1-4).
+
+    Returns ``(detections, pose_results, target_bbox, target_matched,
+    identity)``; ``identity`` is the planned (``longest``) or sticky
+    (``largest``) track id as a string, or None without a target.
+    """
+    rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
+
+    tracks = []
+    if tracker is not None:
+        detections = [([x, y, w, h], 1.0, 'person') for (x, y, w, h) in rects]
+        tracks = tracker.update_tracks(detections, frame=frame)
+
+    # Step 1: Pose estimation through the selected backend.
+    pose_results = []
+    timestamp_ms = int(current_frame * 1000 / fps)
+    for bbox in rects:
+        entry, analysis = pose_backend.estimate(
+            frame, bbox, timestamp_ms=timestamp_ms
+        )
+        if entry is not None and analysis is not None:
+            pose_results.append((entry, analysis))
+
+    # Step 2: Select the target independently of zoom (Issue #15).
+    if active_target_mode == "longest" and target_plan is not None:
+        target_bbox = target_plan.bbox_for_frame(current_frame)
+        target_matched = target_plan.is_matched(current_frame)
+        track_id = target_plan.track_id
+    else:
+        target_bbox = target_selector.select(tracks)
+        target_matched = target_selector.matched
+        track_id = target_selector.track_id
+    identity = str(track_id) if target_bbox is not None and track_id is not None else None
+    return rects, pose_results, target_bbox, target_matched, identity
+
+
+def _check_two_pass_options(
+    fast_mode: bool, center_person: bool, stabilize: bool, ski_trajectory: bool,
+    ski_trails: bool, ski_lines: bool, ski_panorama: bool,
+    zoom_ratio: Optional[float], zoom_max_scale: Optional[float],
+) -> None:
+    """Reject option combinations that ``run.py`` refuses (exit 2) for API callers."""
+    if stabilize and (fast_mode or center_person):
+        raise ValueError("stabilize cannot be combined with fast_mode or center_person")
+    if ski_trajectory and fast_mode:
+        raise ValueError("ski_trajectory cannot be combined with fast_mode")
+    if not ski_trajectory and not (ski_trails and ski_lines and ski_panorama):
+        raise ValueError("ski_trails/ski_lines/ski_panorama require ski_trajectory")
+    if zoom_ratio is not None and not (
+            math.isfinite(zoom_ratio) and 0.05 <= zoom_ratio <= 0.95):
+        raise ValueError("zoom_ratio must be within [0.05, 0.95]")
+    if zoom_max_scale is not None and not (
+            math.isfinite(zoom_max_scale) and 1.0 <= zoom_max_scale <= 20.0):
+        raise ValueError("zoom_max_scale must be within [1, 20]")
 
 
 def process_video(
@@ -1044,6 +1210,14 @@ def process_video(
     pose_backend_name: Optional[str] = None,
     video_format: str = "source",
     center_person: bool = False,
+    zoom_ratio: Optional[float] = None,
+    zoom_max_scale: Optional[float] = None,
+    stabilize: bool = False,
+    overlay: OverlayOptions = DEFAULT_OVERLAY,
+    ski_trajectory: bool = False,
+    ski_trails: bool = True,
+    ski_lines: bool = True,
+    ski_panorama: bool = True,
 ):
     """Main processing function for video input.
 
@@ -1059,6 +1233,13 @@ def process_video(
             ``SKISENSE_POSE_BACKEND`` when given.
         video_format: "source" or "portrait" (720x1280 output).
         center_person: Keep the selected visible bbox midpoint at canvas center.
+        zoom_ratio / zoom_max_scale: Override ``SKISENSE_ZOOM_TARGET_AREA_RATIO``
+            and ``SKISENSE_ZOOM_MAX_SCALE`` for this run (CLI-03).
+        stabilize: Two-pass stabilized framing (zoom-and-rendering.md §9).
+        overlay: Which target overlays are drawn (OVL-01).
+        ski_trajectory: Two-pass per-ski trails, JSON sidecar and panoramas
+            (ski-trajectory.md); ``ski_trails`` / ``ski_lines`` /
+            ``ski_panorama`` switch its parts off.
     """
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
@@ -1075,9 +1256,15 @@ def process_video(
     target_mode = target_mode.lower().strip()
     if target_mode not in ("longest", "largest"):
         raise ValueError(f"Unsupported target_mode: {target_mode}")
+    _check_two_pass_options(
+        fast_mode, center_person, stabilize, ski_trajectory,
+        ski_trails, ski_lines, ski_panorama, zoom_ratio, zoom_max_scale,
+    )
+    effective_zoom_ratio = ZOOM_TARGET_AREA_RATIO if zoom_ratio is None else zoom_ratio
+    effective_zoom_max_scale = ZOOM_MAX_SCALE if zoom_max_scale is None else zoom_max_scale
     render_options = VideoRenderOptions(
         video_format, center_person, ZOOM_ENABLED,
-        ZOOM_TARGET_AREA_RATIO, ZOOM_MAX_SCALE,
+        effective_zoom_ratio, effective_zoom_max_scale,
     )
 
     # Validate the input before loading any model (Issue #24).
@@ -1095,9 +1282,22 @@ def process_video(
         video_renderer = None
     output_width = video_renderer.output_width if video_renderer else width
     output_height = video_renderer.output_height if video_renderer else height
+    if stabilize and video_renderer is None:
+        log_message(
+            "Warning: --stabilize has no effect without a renderer "
+            "(source format with SKISENSE_ZOOM_ENABLED=false)"
+        )
+        stabilize = False
+    two_pass = ski_trajectory or stabilize
 
     pose_backend = None
     out = None
+    render_cap = None
+    ski_observer = None
+    records: List[FrameRecord] = []
+    ski_tracks = None
+    panorama = None
+    render_started = False
     output_dir = None
     interrupted = False
     processing_error = None
@@ -1155,6 +1355,22 @@ def process_video(
         log_message(f"  - Target selection: {target_mode}")
         log_message(f"  - Device preference: {DEVICE_PREFERENCE}")
         log_message(f"  - Zoom: {'enabled' if ZOOM_ENABLED else 'disabled'}")
+        log_message(
+            f"  - Zoom target ratio: {effective_zoom_ratio:g}, "
+            f"max scale: {effective_zoom_max_scale:g}"
+        )
+        if stabilize:
+            log_message(
+                f"  - Stabilized framing: center {STABILIZE_CENTER_SEC:g}s, "
+                f"zoom {STABILIZE_ZOOM_SEC:g}s, max extra zoom {STABILIZE_MAX_EXTRA_ZOOM:g}"
+            )
+        if ski_trajectory:
+            log_message(
+                f"  - Ski trajectory: enabled (segmentation {SKI_SEG_MODEL}, "
+                f"confidence {SKI_SEG_CONFIDENCE:g}, smoothing {SKI_SMOOTH_SEC:g}s)"
+            )
+        if two_pass:
+            log_message("  - Two-pass run: analysis, then rendering")
         log_message("=" * 40)
 
         if fast_mode and not hasattr(pose_backend, "estimate_full_frame"):
@@ -1216,6 +1432,11 @@ def process_video(
         yolo_model = None
         if not fast_mode or target_mode == "longest":
             yolo_model = load_yolo_model(DEVICE, USE_CUDA)
+        if ski_trajectory:
+            ski_observer = SkiObserver(
+                load_ski_segmenter(SKI_SEG_MODEL, USE_CUDA, DEVICE),
+                yolo_device, 16 if yolo_half else None, SKI_SEG_CONFIDENCE,
+            )
 
         start_time = time.time()
         target_plan = None
@@ -1270,100 +1491,223 @@ def process_video(
             )
         log_message("処理中...")
 
-        stage = "render loop"
-        pbar = tqdm(total=total_frames, desc="Processing", unit="frame")
-        loop_error = None
-        try:
-            while True:
-                ret, frame = cap.read()
-                if not ret:
-                    break
+        def analyze(frame, frame_number):
+            return analyze_normal_frame(
+                frame, frame_number, fps, yolo_model, yolo_device, yolo_half,
+                tracker, pose_backend, target_plan, active_target_mode, target_selector,
+            )
 
-                current_frame += 1
-                pbar.update(1)
+        def keep_best(analysis, output_frame, frame_number):
+            nonlocal best_score, best_frame, best_frame_number
+            if analysis and analysis['score'] > best_score:
+                best_score = analysis['score']
+                best_frame = output_frame.copy()
+                best_frame_number = frame_number
 
-                if fast_mode:
-                    planned = target_plan is not None and active_target_mode == "longest"
-                    target_bbox = (
-                        target_plan.bbox_for_frame(current_frame) if planned else None
-                    )
-                    target_matched = planned and target_plan.is_matched(current_frame)
-                    output_frame, latest_pose_analysis = process_fast_frame(
-                        frame,
-                        pose_backend,
-                        None,  # zoom is drawn by video_renderer (#23)
-                        width,
-                        height,
-                        target_bbox,
-                        require_target=planned,
-                        video_renderer=video_renderer,
-                        target_matched=target_matched,
-                    )
-                else:
-                    rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
+        def prepare_render_pass():
+            """Smooth ski tracks, plan panoramas and stabilized crops (VID-09)."""
+            nonlocal ski_tracks, panorama
+            if ski_trajectory:
+                ski_tracks = SkiTracks(records, fps, SKI_SMOOTH_SEC)
+                if ski_panorama:
+                    panorama = PanoramaBuilder(records, width, height, ski_tracks, output_dir)
+            if not stabilize:
+                return None
+            framing = []
+            for record in records:
+                visible = clip_bbox_to_source(record.target_bbox, width, height)
+                entry = record.entry if visible is not None else None
+                chest = frame_center_from_entry(entry) if entry is not None else None
+                product = video_renderer.next_transform(visible, chest)
+                framing.append(FramingInput(
+                    product.crop_xyxy, chest,
+                    None if visible is None else visible[1] + visible[3],
+                    record.h_to_ref, record.segment, record.identity,
+                ))
+            return stabilized_crops(
+                framing, width, height, output_width, output_height,
+                video_renderer.base_width, fps,
+                StabilizeSettings(
+                    STABILIZE_CENTER_SEC, STABILIZE_ZOOM_SEC, STABILIZE_MAX_EXTRA_ZOOM,
+                ),
+            )
 
-                    tracks = []
-                    if tracker is not None:
-                        detections = [([x, y, w, h], 1.0, 'person') for (x, y, w, h) in rects]
-                        tracks = tracker.update_tracks(detections, frame=frame)
-
-                    # Step 1: Pose estimation through the selected backend.
-                    pose_results = []
-                    timestamp_ms = int(current_frame * 1000 / fps)
-                    for bbox in rects:
-                        entry, analysis = pose_backend.estimate(
-                            frame, bbox, timestamp_ms=timestamp_ms
-                        )
-                        if entry is not None and analysis is not None:
-                            pose_results.append((entry, analysis))
-
-                    # Step 2: Select the target independently of zoom (Issue #15).
-                    if active_target_mode == "longest" and target_plan is not None:
-                        target_bbox = target_plan.bbox_for_frame(current_frame)
-                        target_matched = target_plan.is_matched(current_frame)
-                    else:
-                        target_bbox = target_selector.select(tracks)
-                        target_matched = target_selector.matched
-
-                    output_frame, latest_pose_analysis = process_normal_frame(
-                        frame,
-                        pose_results,
-                        None,  # zoom is drawn by video_renderer (#23)
-                        width,
-                        height,
-                        target_bbox,
-                        video_renderer=video_renderer,
-                        target_matched=target_matched,
-                    )
-
-                if latest_pose_analysis and latest_pose_analysis['score'] > best_score:
-                    best_score = latest_pose_analysis['score']
-                    best_frame = output_frame.copy()
-                    best_frame_number = current_frame
-
-                out.write(output_frame)
-                frames_written += 1
-
-                if SHOW_GUI:
-                    cv2.imshow("Ski Video - Pose & Tracking", output_frame)
-                    if cv2.waitKey(25) & 0xFF == ord('q'):
-                        interrupted = True
+        if two_pass:
+            # Pass 1: analysis only (video-processing.md §8).
+            stage = "analysis pass"
+            camera = CameraMotionTracker(width, height)
+            pbar = tqdm(total=total_frames, desc="Analyzing", unit="frame")
+            loop_error = None
+            try:
+                while True:
+                    ret, frame = cap.read()
+                    if not ret:
                         break
-        except KeyboardInterrupt:
-            interrupted = True
-        except BaseException as exc:
-            loop_error = exc
-            raise
-        finally:
-            run_cleanup_steps([("progress bar", pbar.close)], loop_error)
+                    current_frame += 1
+                    pbar.update(1)
+                    rects, pose_results, target_bbox, target_matched, identity = analyze(
+                        frame, current_frame)
+                    entry, analysis = select_normal_target(
+                        pose_results, width, height, target_bbox, target_matched,
+                    )
+                    step = camera.step(frame, rects)
+                    record = FrameRecord(
+                        current_frame, target_bbox, target_matched, identity,
+                        slim_entry(entry), analysis,
+                        step.segment, step.camera_ok, step.h_to_ref,
+                    )
+                    visible = clip_bbox_to_source(target_bbox, width, height)
+                    if ski_observer is not None and entry is not None and visible is not None:
+                        left_ankle, right_ankle = entry_ankles(entry)
+                        record.ski = ski_observer.observe(
+                            frame, visible, identity, left_ankle, right_ankle,
+                        )
+                    records.append(record)
+            except KeyboardInterrupt:
+                interrupted = True
+            except BaseException as exc:
+                loop_error = exc
+                raise
+            finally:
+                run_cleanup_steps([("progress bar", pbar.close)], loop_error)
+
+        if two_pass and not interrupted:
+            # Between the passes: smooth the ski tracks and the framing. An
+            # interrupt here ends the run like one in pass 1 (VID-09).
+            stage = "between passes"
+            try:
+                crops = prepare_render_pass()
+            except KeyboardInterrupt:
+                interrupted = True
+
+        if two_pass and not interrupted:
+            thickness = overlay_thickness(output_width, video_format == "portrait")
+
+            # Pass 2: render frame n from record n.
+            stage = "render pass"
+            render_started = True
+            current_frame = 0
+            render_cap = cv2.VideoCapture(video_path)
+            pbar = tqdm(total=len(records), desc="Rendering", unit="frame")
+            loop_error = None
+            try:
+                for index, record in enumerate(records):
+                    current_frame = record.frame
+                    ret, frame = render_cap.read()
+                    if not ret:
+                        break
+                    pbar.update(1)
+                    ski_layer = None
+                    if ski_tracks is not None:
+                        ski_layer = SkiLayer.for_record(
+                            ski_tracks, record, thickness, ski_trails, ski_lines,
+                        )
+                    transform = (
+                        FrameTransform(crops[index], output_width, output_height)
+                        if crops is not None else None
+                    )
+                    output_frame, latest_pose_analysis = render_normal_frame(
+                        frame, None, width, height, record.target_bbox,
+                        record.entry, record.analysis, video_renderer, overlay,
+                        transform=transform, ski_layer=ski_layer,
+                    )
+                    keep_best(latest_pose_analysis, output_frame, record.frame)
+                    out.write(output_frame)
+                    frames_written += 1
+                    if panorama is not None:
+                        panorama.add(index, record, frame)
+
+                    if SHOW_GUI:
+                        cv2.imshow("Ski Video - Pose & Tracking", output_frame)
+                        if cv2.waitKey(25) & 0xFF == ord('q'):
+                            interrupted = True
+                            break
+                if not interrupted and frames_written < len(records):
+                    log_message(
+                        f"Warning: the render pass decoded {frames_written} of "
+                        f"{len(records)} analysed frames; the video ends early"
+                    )
+            except KeyboardInterrupt:
+                interrupted = True
+            except BaseException as exc:
+                loop_error = exc
+                raise
+            finally:
+                run_cleanup_steps([("progress bar", pbar.close)], loop_error)
+
+        if not two_pass:
+            stage = "render loop"
+            pbar = tqdm(total=total_frames, desc="Processing", unit="frame")
+            loop_error = None
+            try:
+                while True:
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+
+                    current_frame += 1
+                    pbar.update(1)
+
+                    if fast_mode:
+                        planned = target_plan is not None and active_target_mode == "longest"
+                        target_bbox = (
+                            target_plan.bbox_for_frame(current_frame) if planned else None
+                        )
+                        target_matched = planned and target_plan.is_matched(current_frame)
+                        output_frame, latest_pose_analysis = process_fast_frame(
+                            frame,
+                            pose_backend,
+                            None,  # zoom is drawn by video_renderer (#23)
+                            width,
+                            height,
+                            target_bbox,
+                            require_target=planned,
+                            video_renderer=video_renderer,
+                            target_matched=target_matched,
+                            overlay=overlay,
+                        )
+                    else:
+                        _rects, pose_results, target_bbox, target_matched, _identity = analyze(
+                            frame, current_frame)
+                        output_frame, latest_pose_analysis = process_normal_frame(
+                            frame,
+                            pose_results,
+                            None,  # zoom is drawn by video_renderer (#23)
+                            width,
+                            height,
+                            target_bbox,
+                            video_renderer=video_renderer,
+                            target_matched=target_matched,
+                            overlay=overlay,
+                        )
+
+                    keep_best(latest_pose_analysis, output_frame, current_frame)
+
+                    out.write(output_frame)
+                    frames_written += 1
+
+                    if SHOW_GUI:
+                        cv2.imshow("Ski Video - Pose & Tracking", output_frame)
+                        if cv2.waitKey(25) & 0xFF == ord('q'):
+                            interrupted = True
+                            break
+            except KeyboardInterrupt:
+                interrupted = True
+            except BaseException as exc:
+                loop_error = exc
+                raise
+            finally:
+                run_cleanup_steps([("progress bar", pbar.close)], loop_error)
     except BaseException as exc:
         processing_error = exc
         if (isinstance(exc, Exception) and not isinstance(exc, SkiSenseError)
                 and output_dir is not None):
             if stage == "longest pre-scan":
                 where = f"in the longest pre-scan at frame {scan_progress.frames_decoded}"
-            elif stage == "render loop":
-                where = f"in the render loop at frame {current_frame}"
+            elif stage in ("render loop", "analysis pass", "render pass"):
+                where = f"in the {stage} at frame {current_frame}"
+            elif stage == "between passes":
+                where = "between the analysis and render passes"
             else:
                 where = "during setup"
             log_message(
@@ -1375,6 +1719,10 @@ def process_video(
         # Release everything exactly once on every path (Issue #24); every
         # step runs and the processing error stays primary (Issue #68).
         cleanup_steps = [("capture release", cap.release)]
+        if render_cap is not None:
+            cleanup_steps.append(("render capture release", render_cap.release))
+        if ski_observer is not None:
+            cleanup_steps.append(("ski segmenter release", ski_observer.release))
         if out is not None:
             cleanup_steps.append(("writer release", out.release))
         if pose_backend is not None:
@@ -1382,6 +1730,12 @@ def process_video(
         if SHOW_GUI:
             cleanup_steps.append(("GUI window close", cv2.destroyAllWindows))
         run_cleanup_steps(cleanup_steps, processing_error)
+
+    # The ski sidecar is written whether or not the best shot can be (SKI-05).
+    ski_failures = (
+        write_ski_outputs(output_dir, records, ski_tracks, panorama, fps, width, height)
+        if ski_trajectory and render_started else []
+    )
 
     if best_frame is not None and best_score > 0:
         if not write_image(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
@@ -1395,6 +1749,11 @@ def process_video(
         log_message(f"ベストショット: フレーム {best_frame_number} (スコア: {best_score}/100)")
     else:
         log_message("スコアが記録されませんでした")
+
+    if ski_failures:
+        if interrupted:
+            log_message(f"処理が中断されました ({frames_written} フレームまで出力): {output_dir}")
+        raise OutputError(f"Could not write ski trajectory outputs: {', '.join(ski_failures)}")
 
     if interrupted:
         log_message(
@@ -1424,6 +1783,44 @@ def process_video(
 
     log_message(f"出力先: {output_dir}")
     log_message(f"処理が完了しました ({elapsed_str})")
+
+
+def write_ski_outputs(
+    output_dir: str,
+    records: List[FrameRecord],
+    ski_tracks: SkiTracks,
+    panorama: Optional[PanoramaBuilder],
+    fps: float,
+    width: int,
+    height: int,
+) -> List[str]:
+    """Write ``ski_trajectory.json`` and report coverage (ski-trajectory.md §6-§7).
+
+    Returns the paths that could not be written (the sidecar or panoramas);
+    the caller raises ``OutputError`` for them after the best shot.
+    """
+    document = ski_trajectory_document(
+        records, ski_tracks, fps, (width, height),
+        {"smooth_sec": SKI_SMOOTH_SEC, "seg_model": SKI_SEG_MODEL,
+         "seg_confidence": SKI_SEG_CONFIDENCE, "motion_model": "similarity"},
+    )
+    json_path = os.path.join(output_dir, "ski_trajectory.json")
+    failed = [] if write_json(json_path, document) else [json_path]
+    if panorama is not None:
+        failed.extend(panorama.failed)
+    coverage = coverage_summary(records)
+    segments = len(segment_lengths([r.segment for r in records]))
+    log_message(
+        f"Ski trajectory: {segments} camera segment(s); of "
+        f"{int(coverage['analysed'])} analysed frames {coverage['separated']:.0%} "
+        f"separated lines, {coverage['shared']:.0%} shared line, "
+        f"{coverage['left']:.0%} left point, {coverage['right']:.0%} right point"
+    )
+    if panorama is not None and panorama.written:
+        log_message(f"Ski panoramas: {len(panorama.written)}")
+    for path in failed:
+        log_message(f"Error: could not write {path}")
+    return failed
 
 
 # Backward-compatible alias

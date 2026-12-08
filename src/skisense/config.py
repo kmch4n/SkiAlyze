@@ -236,3 +236,17 @@ ZOOM_SMOOTHING = _get_float('SKISENSE_ZOOM_SMOOTHING', 0.08, min_val=0.0, max_va
 ZOOM_PADDING = _get_float('SKISENSE_ZOOM_PADDING', 1.0, min_val=0.5, max_val=5.0)            # Stored for compatibility; unused by current zoom logic
 ZOOM_TARGET_AREA_RATIO = _get_float('SKISENSE_ZOOM_TARGET_AREA_RATIO', 0.35, min_val=0.05, max_val=0.95)  # Target skier bbox area ratio in the output frame
 ZOOM_MAX_SCALE = _get_float('SKISENSE_ZOOM_MAX_SCALE', 5.0, min_val=1.0, max_val=20.0)  # Maximum dynamic zoom magnification
+
+# =============================================================================
+# Stabilized framing (--stabilize, docs/spec/zoom-and-rendering.md §9)
+# =============================================================================
+STABILIZE_CENTER_SEC = _get_float('SKISENSE_STABILIZE_CENTER_SEC', 0.07, min_val=0.0, max_val=1.0)  # Chest smoothing time scale (s)
+STABILIZE_ZOOM_SEC = _get_float('SKISENSE_STABILIZE_ZOOM_SEC', 0.5, min_val=0.0, max_val=5.0)  # Zoom smoothing time scale (s); 0 disables
+STABILIZE_MAX_EXTRA_ZOOM = _get_float('SKISENSE_STABILIZE_MAX_EXTRA_ZOOM', 1.5, min_val=1.0, max_val=4.0)  # Extra zoom allowed to keep the chest centred
+
+# =============================================================================
+# Ski trajectory (--ski-trajectory, docs/spec/ski-trajectory.md §2)
+# =============================================================================
+SKI_SEG_MODEL = _get_str('SKISENSE_SKI_SEG_MODEL', 'yolo26x-seg.pt')  # Ultralytics segmentation checkpoint under models/
+SKI_SEG_CONFIDENCE = _get_float('SKISENSE_SKI_SEG_CONFIDENCE', 0.15, min_val=0.0, max_val=1.0)  # Instance confidence for the COCO "skis" class
+SKI_SMOOTH_SEC = _get_float('SKISENSE_SKI_SMOOTH_SEC', 0.07, min_val=0.0, max_val=1.0)  # Trail smoothing time scale (s)
