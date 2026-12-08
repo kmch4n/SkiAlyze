@@ -7,6 +7,7 @@ Contracts: OUT-02
 import runpy
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -216,6 +217,165 @@ class VideoRunOutcomeTest(_HarnessTest):
         self.assertTrue(backend.closed)
         self._assert_captures_released()
         self.assertIn(COMPLETION_MESSAGE, self._logs())
+
+
+def _fail_on_call(n, error):
+    """Return a callable that raises ``error`` on its ``n``-th call, else ``[]``."""
+    calls = {"n": 0}
+
+    def call(*_args, **_kwargs):
+        calls["n"] += 1
+        if calls["n"] == n:
+            raise error
+        return []
+
+    return call
+
+
+class VideoCleanupAndStageLogTest(_HarnessTest):
+    """Exception-safe video cleanup and stage-naming failure logs (#68)."""
+
+    def setUp(self):
+        super().setUp()
+        self.harness.write_stub_video("clip.mp4")
+        self.writers = []
+        real_writer = video_module.cv2.VideoWriter
+
+        def make_writer(*args, **kwargs):
+            writer = MagicMock(wraps=real_writer(*args, **kwargs))
+            self.writers.append(writer)
+            return writer
+
+        self._make_writer = make_writer
+
+    @contextmanager
+    def _video(self, backend, **kwargs):
+        """``harness.video`` plus a recording wrapper around the real writer."""
+        with self.harness.video(backend, **kwargs) as stack:
+            stack.enter_context(patch.object(
+                video_module.cv2, "VideoWriter", side_effect=self._make_writer))
+            yield stack
+
+    def _error_lines(self):
+        return [line for line in self.harness.logs if line.startswith("Error:")]
+
+    def _assert_writer_released(self):
+        self.assertEqual(len(self.writers), 1)
+        self.writers[0].release.assert_called_once_with()
+
+    def test_backend_close_failure_keeps_the_processing_error_primary(self):
+        primary = RuntimeError("CUDA out of memory")
+
+        class _ClosingFails(FakeBackend):
+            def close(self):
+                self.closed = True
+                raise RuntimeError("CUDA cache clear failed")
+
+        backend = _ClosingFails(estimate_full_frame=_fail_on_call(2, primary))
+        with self._video(backend, frame_count=4):
+            with self.assertRaises(RuntimeError) as ctx:
+                video_module.process_video(video_file="clip.mp4", fast_mode=True,
+                                           target_mode="largest")
+        self.assertIs(ctx.exception, primary)
+        self.assertTrue(backend.closed)
+        self._assert_captures_released()
+        self._assert_writer_released()
+        self.assertIn("CUDA cache clear failed", self._logs())
+        self.assertNotIn(COMPLETION_MESSAGE, self._logs())
+
+    def test_every_cleanup_step_runs_when_all_of_them_fail(self):
+        primary = RuntimeError("render failed")
+        backend = FakeBackend(estimate_full_frame=_fail_on_call(1, primary))
+        backend.close = MagicMock(side_effect=RuntimeError("backend close failed"))
+
+        def failing_release(capture):
+            capture.released = True
+            raise RuntimeError("capture release failed")
+
+        def make_failing_writer(*args, **kwargs):
+            writer = self._make_writer(*args, **kwargs)
+            real_release = writer.release
+
+            def release():
+                real_release()
+                raise RuntimeError("writer release failed")
+
+            writer.release = MagicMock(side_effect=release)
+            return writer
+
+        with self._video(backend, frame_count=3, SHOW_GUI=True) as stack:
+            stack.enter_context(patch("tests.fakes.FakeCapture.release", failing_release))
+            stack.enter_context(patch.object(video_module.cv2, "imshow"))
+            stack.enter_context(patch.object(video_module.cv2, "waitKey", return_value=0))
+            destroy = stack.enter_context(patch.object(
+                video_module.cv2, "destroyAllWindows",
+                side_effect=RuntimeError("GUI close failed")))
+            stack.enter_context(patch.object(
+                video_module.cv2, "VideoWriter", side_effect=make_failing_writer))
+            with self.assertRaises(RuntimeError) as ctx:
+                video_module.process_video(video_file="clip.mp4", fast_mode=True,
+                                           target_mode="largest")
+        self.assertIs(ctx.exception, primary)
+        self._assert_captures_released()
+        self._assert_writer_released()
+        backend.close.assert_called_once_with()
+        destroy.assert_called_once_with()
+        for message in ("capture release failed", "writer release failed",
+                        "backend close failed", "GUI close failed"):
+            self.assertIn(message, self._logs())
+
+    def test_cleanup_failure_alone_propagates_without_completion(self):
+        backend = FakeBackend(estimate_full_frame=lambda f: [_scored_pose(f)])
+        cleanup_error = RuntimeError("CUDA cache clear failed")
+        backend.close = MagicMock(side_effect=cleanup_error)
+        with self._video(backend, frame_count=3):
+            with self.assertRaises(RuntimeError) as ctx:
+                video_module.process_video(video_file="clip.mp4", fast_mode=True,
+                                           target_mode="largest")
+        self.assertIs(ctx.exception, cleanup_error)
+        backend.close.assert_called_once_with()
+        self._assert_captures_released()
+        self._assert_writer_released()
+        self.assertIn("CUDA cache clear failed", self._logs())
+        self.assertNotIn(COMPLETION_MESSAGE, self._logs())
+
+    def test_setup_failure_log_names_the_setup_stage(self):
+        backend = FakeBackend()
+        with self._video(backend, frame_count=3, load_yolo_model=MagicMock(
+                side_effect=RuntimeError("weights missing"))):
+            with self.assertRaisesRegex(RuntimeError, "weights missing"):
+                video_module.process_video(video_file="clip.mp4", target_mode="longest")
+        [line] = self._error_lines()
+        self.assertIn("during setup", line)
+        self.assertNotIn("frame", line)
+        self.assertIn("weights missing", line)
+        self.assertIn(str(self.harness.run_dirs()[0]), line)
+        self.assertTrue(backend.closed)
+        self._assert_captures_released()
+
+    def test_pre_scan_failure_log_names_the_pre_scan_and_its_frame(self):
+        backend = FakeBackend()
+        with self._video(backend, frame_count=5, run_yolo_detection=_fail_on_call(
+                3, RuntimeError("detector crashed"))):
+            with self.assertRaisesRegex(RuntimeError, "detector crashed"):
+                video_module.process_video(video_file="clip.mp4", target_mode="longest")
+        [line] = self._error_lines()
+        self.assertIn("longest pre-scan at frame 3", line)
+        self.assertIn("detector crashed", line)
+        self.assertTrue(backend.closed)
+        self._assert_captures_released()
+        self._assert_writer_released()
+
+    def test_render_loop_failure_log_names_the_loop_and_its_frame(self):
+        backend = FakeBackend(
+            estimate_full_frame=_fail_on_call(2, RuntimeError("CUDA out of memory")))
+        with self._video(backend, frame_count=4):
+            with self.assertRaisesRegex(RuntimeError, "CUDA out of memory"):
+                video_module.process_video(video_file="clip.mp4", fast_mode=True,
+                                           target_mode="largest")
+        [line] = self._error_lines()
+        self.assertIn("render loop at frame 2", line)
+        self.assertNotIn("pre-scan", line)
 
 
 class LongestPreScanCleanupTest(_HarnessTest):
