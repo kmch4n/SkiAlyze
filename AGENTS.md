@@ -217,7 +217,8 @@ attached to landmarks so existing draw helpers keep working unchanged.
 Device resolution happens in `resolve_device()` with priority
 MPS > CUDA > CPU when set to `auto`.
 
-- YOLO models use `half=True` only on CUDA.
+- YOLO models run FP16 only on CUDA, requested as `quantize=16` (never the
+  deprecated `half`; `docs/spec/cli-and-configuration.md` §5.1).
 - **SAM 3D Body requires CUDA**. The backend raises at construction if
   given `mps` or `cpu`, and the message points at another backend.
 - YOLO26/YOLO11-Pose run on CPU / MPS / CUDA.

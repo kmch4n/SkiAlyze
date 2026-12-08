@@ -580,10 +580,13 @@ def run_yolo_detection(yolo_model, frame, yolo_device, yolo_half: bool) -> list[
     Returns:
         List of (x, y, w, h) bboxes in absolute frame coordinates.
     """
+    # ``quantize=16`` is FP16; the deprecated ``half`` warns on every call
+    # (cli-and-configuration.md §5.1).
     with SuppressStderr():
         results = yolo_model(
             frame, classes=[0], conf=YOLO_CONFIDENCE,
-            verbose=DEBUG, device=yolo_device, half=yolo_half,
+            verbose=DEBUG, device=yolo_device,
+            quantize=16 if yolo_half else None,
         )
 
     rects = []

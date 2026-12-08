@@ -72,7 +72,7 @@ Normal ROI inference additionally attaches `joints_3d`, `mesh_vertices`, `mhr_pa
 
 1. Reject source bboxes with nonpositive width/height; compute padding `int(width*ROI_PADDING_RATIO)` and `int(height*ROI_PADDING_RATIO)`, clip padded crop to image boundaries; reject zero-sized or empty ROI.
 2. Optionally apply CLAHE **only on that ROI**.
-3. Invoke Ultralytics pose with `conf=YOLO_POSE_CONFIDENCE`, `device=cpu/mps/0` and `half=True` only on CUDA.
+3. Invoke Ultralytics pose with `conf=YOLO_POSE_CONFIDENCE`, `device=cpu/mps/0` and FP16 only on CUDA, requested as `quantize=16` (`quantize=None` otherwise), never with the deprecated `half` argument ([cli-and-configuration.md §5.1](cli-and-configuration.md#51-ultralytics-inference-precision-dev-02), DEV-02).
 4. **Person association (accepted, [#64](https://github.com/kmch4n/SkiSense/issues/64)).** When a requested target box is supplied (always the case for `estimate`), compute the IoU of every pose box with the requested original box in ROI pixels, **including when the ROI holds a single pose box**. Use the pose box with the greatest IoU only if that IoU is at least `ROI_MATCH_MIN_IOU = 0.3`; otherwise the pass yields no landmarks. When no requested target is supplied, use the greatest model confidence (unchanged).
 5. Convert `keypoints.xyn` and `keypoints.conf` to 17 normalized landmark shims; if keypoint confidence is missing, set all visibility to 1.0.
 6. If flip TTA is enabled, run one more inference on a horizontally flipped ROI, swap left/right indices, invert x, and independently retain the more visible landmark at each index. This **does not** enforce a physically coherent set of joints.

@@ -148,7 +148,23 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 
 ## 5. Device resolution
 
-`resolve_device(preference)` chooses MPS > CUDA > CPU for `auto` (tries a small MPS tensor allocation). Forced MPS/CUDA preferences that are unavailable log a warning and **fall back to CPU**, not a hard failure. Forced CPU stays on CPU. YOLO uses half precision on CUDA only; Deep SORT's embedder GPU flag is CUDA-only. `Sam3dBackend` rejects initialization unless the resolved device is exactly `cuda`, so an unavailable forced CUDA device will ultimately error there.
+`resolve_device(preference)` chooses MPS > CUDA > CPU for `auto` (tries a small MPS tensor allocation). Forced MPS/CUDA preferences that are unavailable log a warning and **fall back to CPU**, not a hard failure. Forced CPU stays on CPU. YOLO uses half precision on CUDA only (§5.1); Deep SORT's embedder GPU flag is CUDA-only. `Sam3dBackend` rejects initialization unless the resolved device is exactly `cuda`, so an unavailable forced CUDA device will ultimately error there.
+
+### 5.1 Ultralytics inference precision (DEV-02)
+
+**Observed (as-is, before this change):** YOLOv8x detection (`run_yolo_detection`) and YOLO26/YOLO11 pose (`Yolo11Backend`) passed `half=True` on CUDA and `half=False` on MPS/CPU to every Ultralytics call. Ultralytics 8.4.215, the `requirements.txt` minimum, maps the deprecated `half`/`int8` arguments onto `quantize` and logs `WARNING 'half' is deprecated ... Use 'quantize' instead.` on **every** call, including `half=False`. With `SKISENSE_DEBUG=false` the warning still reached the console once per inference call (see [output-and-failure-semantics.md §4](output-and-failure-semantics.md#4-resource-and-warning-behavior)), flooding the log and the progress bar.
+
+**Accepted (to-be):** every Ultralytics YOLO inference call made by SkiSense (normal and fast video, still images, the `longest` pre-scan and `compare.py`, which reuses the same backend) requests its precision with `quantize`, never with `half` or `int8`:
+
+| Resolved device | Ultralytics `device` | Argument | Effective precision |
+| --- | --- | --- | --- |
+| `cuda` | `0` | `quantize=16` | FP16 weights and inputs |
+| `mps` | `"mps"` | `quantize=None` | FP32 (Ultralytics default) |
+| `cpu` | `"cpu"` | `quantize=None` | FP32 (Ultralytics default) |
+
+Numeric precision is unchanged: on Ultralytics 8.4.215, `quantize=16` produces the same predictor state (`fp16=True`, FP16 weights) as `half=True`, and `quantize=None` the same FP32 state as `half=False`. The device mapping, CUDA-only FP16, detections, keypoints, scores and outputs are unchanged. Non-goals: changing the minimum Ultralytics version, INT8 or other `quantize` schemes, and Deep SORT's own `half` embedder flag, which is a Deep SORT argument and not Ultralytics'.
+
+Compatibility: `quantize` is not accepted by Ultralytics releases older than the `requirements.txt` minimum; lowering that minimum requires re-specifying this section. Acceptance: mocked unit tests assert that detection and pose calls pass `quantize` per the table and never pass `half`/`int8` (CPU); a real CUDA run confirms the warning is gone and the predictor stays FP16 (Model).
 
 ## 6. Operational dependencies
 

@@ -90,6 +90,14 @@ class Yolo11Backend(PoseBackend):
         self._flip_swap_table = build_flip_swap_table(COCO_17)
         self._model = self._build_model()
 
+    def _yolo_quantize(self) -> Optional[int]:
+        """Ultralytics precision: FP16 on CUDA, default FP32 otherwise.
+
+        ``quantize`` replaces the deprecated ``half`` argument, which logs a
+        warning on every call (cli-and-configuration.md §5.1).
+        """
+        return 16 if self._yolo_half else None
+
     # ------------------------------------------------------------------
     # Model setup
 
@@ -213,7 +221,7 @@ class Yolo11Backend(PoseBackend):
                 conf=YOLO_POSE_CONFIDENCE,
                 verbose=False,
                 device=self._yolo_device,
-                half=self._yolo_half,
+                quantize=self._yolo_quantize(),
             )
 
         if not results:
@@ -293,7 +301,7 @@ class Yolo11Backend(PoseBackend):
                 conf=YOLO_POSE_CONFIDENCE,
                 verbose=False,
                 device=self._yolo_device,
-                half=self._yolo_half,
+                quantize=self._yolo_quantize(),
             )
 
         if not results:

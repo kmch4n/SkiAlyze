@@ -20,7 +20,7 @@
 
 ## 2. YOLOv8x person detection
 
-`load_yolo_model` loads `models/yolov8x.pt` using Ultralytics YOLO. `run_yolo_detection` requests class ID 0 (person), confidence `SKISENSE_YOLO_CONFIDENCE`, CUDA half precision when applicable, and returns a list of integer `(x, y, w, h)` original-frame bboxes. Width/height <= 0 detections are skipped. Input bbox coordinates are not comprehensively clipped at this stage; ROI backends clamp their padded crop.
+`load_yolo_model` loads `models/yolov8x.pt` using Ultralytics YOLO. `run_yolo_detection` requests class ID 0 (person), confidence `SKISENSE_YOLO_CONFIDENCE`, CUDA half precision when applicable (`quantize=16`, [cli-and-configuration.md §5.1](cli-and-configuration.md#51-ultralytics-inference-precision-dev-02)), and returns a list of integer `(x, y, w, h)` original-frame bboxes. Width/height <= 0 detections are skipped. Input bbox coordinates are not comprehensively clipped at this stage; ROI backends clamp their padded crop.
 
 Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet embedding, configured `max_age`/`n_init` and CUDA embedding only on CUDA. It returns tracks with stable IDs *subject to the tracker model's behavior*, not guaranteed person identity.
 
