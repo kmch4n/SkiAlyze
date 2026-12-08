@@ -63,7 +63,7 @@ jobs:
           cache: pip
           cache-dependency-path: スキー_é/SkiSense/requirements.txt
       - name: Assert the checkout path contains non-ASCII characters
-        run: python -c "import pathlib; p = str(pathlib.Path.cwd()); print(p); assert not p.isascii(), p"
+        run: python -c "import pathlib; p = str(pathlib.Path.cwd()); print(ascii(p)); assert not p.isascii(), ascii(p)"
       - name: Install FFmpeg
         run: choco install ffmpeg --no-progress -y
       - name: Record the FFmpeg build used by the media fixture tests
