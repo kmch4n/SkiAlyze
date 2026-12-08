@@ -701,7 +701,7 @@ components:
         longest_min_height_ratio: { type: number, const: 0.05 }
         detector_confidence: { type: number, const: 0.3 }
         tracker_max_age: { type: integer, const: 30 }
-        tracker_n_init: { type: integer, const: 1 }
+        tracker_n_init: { type: integer, const: 1, description: "Deep SORT n_init; the installed tracker confirms a new track on its second consecutive matched frame (max(2, n_init))." }
         tracker_nms_max_overlap: { type: number, const: 1.0 }
         tracker_embedder: { type: string, const: mobilenet }
         pose_instance_confidence: { type: number, const: 0.25 }
