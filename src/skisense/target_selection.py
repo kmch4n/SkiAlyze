@@ -71,9 +71,13 @@ class StickyLargestTargetSelector:
         self.coast_frames = coast_frames
         # deep_sort_realtime assigns string IDs; only equality is required.
         self.track_id: Optional[Hashable] = None
+        # Whether the last selected box is this frame's matched detection
+        # (False while coasting or without a target; §3.4, #71).
+        self.matched = False
 
     def select(self, tracks: Iterable) -> Optional[BBox]:
         """Return the selected track's clipped bbox, or None without a target."""
+        self.matched = False
         usable = []
         for track in tracks:
             box = usable_box(track, self.frame_width, self.frame_height, self.coast_frames)
@@ -83,6 +87,7 @@ class StickyLargestTargetSelector:
         if self.track_id is not None:
             for track, box in usable:
                 if track.track_id == self.track_id:
+                    self.matched = getattr(track, "time_since_update", 0) == 0
                     return box
 
         best = None
@@ -98,8 +103,10 @@ class StickyLargestTargetSelector:
         if best is None:
             return None
         self.track_id = best[0].track_id
+        self.matched = True
         return best[1]
 
     def reset(self) -> None:
         """Forget the selected track."""
         self.track_id = None
+        self.matched = False

@@ -44,7 +44,7 @@ import shutil
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 import torch
@@ -181,10 +181,19 @@ class TargetTrackPlan:
     track_id: int
     stats: TrackStats
     frame_bboxes: Dict[int, BBox] = field(default_factory=dict)
+    # Planned frames where the track matched a detection; the rest are
+    # predictions. None treats every planned frame as matched.
+    matched_frames: Optional[Set[int]] = None
 
     def bbox_for_frame(self, frame_number: int) -> Optional[BBox]:
         """Return the selected track bbox for one frame if visible."""
         return self.frame_bboxes.get(frame_number)
+
+    def is_matched(self, frame_number: int) -> bool:
+        """Return whether the planned box of a frame is a matched detection."""
+        if frame_number not in self.frame_bboxes:
+            return False
+        return self.matched_frames is None or frame_number in self.matched_frames
 
 
 def resolve_device(preference: str):
@@ -674,6 +683,7 @@ def build_longest_track_plan(
         tracker = create_deepsort_tracker(device_str)
         stats_by_id: Dict[int, TrackStats] = {}
         bboxes_by_track: Dict[int, Dict[int, BBox]] = {}
+        matched_by_track: Dict[int, Set[int]] = {}
         frame_number = 0
 
         pbar = tqdm(total=total_frames, desc="Selecting target", unit="frame")
@@ -703,6 +713,8 @@ def build_longest_track_plan(
                 matched = getattr(track, "time_since_update", 0) == 0
                 stats.update(frame_number, bbox, width, height, matched=matched)
                 bboxes_by_track.setdefault(track_id, {})[frame_number] = bbox
+                if matched:
+                    matched_by_track.setdefault(track_id, set()).add(frame_number)
 
     except BaseException as exc:
         processing_error = exc
@@ -751,6 +763,7 @@ def build_longest_track_plan(
         track_id=selected_stats.track_id,
         stats=selected_stats,
         frame_bboxes=bboxes_by_track.get(selected_stats.track_id, {}),
+        matched_frames=matched_by_track.get(selected_stats.track_id, set()),
     )
 
 
@@ -770,45 +783,93 @@ def bbox_area(bbox) -> int:
     return max(0, int(bbox[2])) * max(0, int(bbox[3]))
 
 
-def pose_result_for_bbox(
+# Fast-mode association thresholds (video-processing.md §3.4, #71).
+FULL_FRAME_MIN_IOU = 0.5
+FULL_FRAME_MIN_MARGIN = 0.3
+
+
+def _clip_box(bbox, width: Optional[int], height: Optional[int]):
+    """Clip a box to the frame; without a frame size, return it unchanged."""
+    if bbox is None or width is None or height is None:
+        return bbox
+    return clip_bbox_to_source(bbox, width, height)
+
+
+def pose_for_selected_detection(
     pose_results: list[tuple[dict, dict]],
     bbox: Optional[BBox],
+    width: int,
+    height: int,
 ) -> Optional[tuple[dict, dict]]:
-    """Find the pose result that best matches a detector/tracker bbox."""
-    if bbox is None:
+    """Return the pose estimated for the selected detection itself.
+
+    The selected box is the clipped matched detection (§3.3), so the pose's
+    clipped ``detection_bbox`` must equal it. There is no IoU fallback: a
+    detection without a pose has no analysis (§3.4, #71).
+    """
+    target = _clip_box(bbox, width, height)
+    if target is None:
         return None
-
-    best_result = None
-    best_iou = 0.0
     for result in pose_results:
-        entry, _analysis = result
-        entry_bbox = entry.get("detection_bbox")
-        if entry_bbox == bbox:
+        if _clip_box(result[0].get("detection_bbox"), width, height) == target:
             return result
-        score = bbox_iou(entry_bbox, bbox)
-        if score > best_iou:
-            best_iou = score
-            best_result = result
-
-    if best_result is not None and best_iou > 0.05:
-        return best_result
     return None
+
+
+def pose_for_planned_box(
+    pose_results: list[tuple[dict, dict]],
+    bbox: Optional[BBox],
+    width: int,
+    height: int,
+) -> Optional[tuple[dict, dict]]:
+    """Return the full-frame pose that unambiguously matches a planned box.
+
+    The best pose needs IoU >= ``FULL_FRAME_MIN_IOU`` with the clipped plan
+    box and a lead of at least ``FULL_FRAME_MIN_MARGIN`` over the second-best
+    pose; otherwise the match is uncertain (§3.4, #71).
+    """
+    target = _clip_box(bbox, width, height)
+    if target is None or not pose_results:
+        return None
+    scored = sorted(
+        (
+            (bbox_iou(_clip_box(result[0].get("detection_bbox"), width, height), target),
+             index)
+            for index, result in enumerate(pose_results)
+        ),
+        key=lambda item: (-item[0], item[1]),
+    )
+    best_iou, best_index = scored[0]
+    second_iou = scored[1][0] if len(scored) > 1 else 0.0
+    # Rounded so that exact boundary values are not lost to float error.
+    if round(best_iou, 9) < FULL_FRAME_MIN_IOU:
+        return None
+    if round(best_iou - second_iou, 9) < FULL_FRAME_MIN_MARGIN:
+        return None
+    return pose_results[best_index]
 
 
 def select_primary_fast_pose(
     pose_results: list[tuple[dict, dict]],
     target_bbox: Optional[BBox] = None,
     require_target: bool = False,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    target_matched: bool = True,
 ) -> Optional[tuple[dict, dict]]:
     """Select the target pose result from full-frame pose results.
 
     With ``require_target`` (an active ``longest`` plan), a frame without a
-    planned bbox has no target; another person is never substituted.
+    planned bbox, or whose planned bbox is a prediction
+    (``target_matched=False``), has no target; another person is never
+    substituted. A planned bbox uses :func:`pose_for_planned_box`.
     """
     if not pose_results:
         return None
     if target_bbox is not None:
-        return pose_result_for_bbox(pose_results, target_bbox)
+        if not target_matched:
+            return None
+        return pose_for_planned_box(pose_results, target_bbox, width, height)
     if require_target:
         return None
     return max(
@@ -853,6 +914,7 @@ def process_fast_frame(
     target_bbox: Optional[BBox] = None,
     require_target: bool = False,
     video_renderer: Optional[VideoRenderer] = None,
+    target_matched: bool = True,
 ):
     """Process one frame with full-frame pose inference only.
 
@@ -860,7 +922,9 @@ def process_fast_frame(
     calls; the backend's own full-frame path handles person localisation.
     """
     pose_results = pose_backend.estimate_full_frame(frame)
-    primary = select_primary_fast_pose(pose_results, target_bbox, require_target)
+    primary = select_primary_fast_pose(
+        pose_results, target_bbox, require_target, width, height, target_matched,
+    )
     primary_entry = primary[0] if primary is not None else None
     current_analysis = primary[1] if primary is not None else None
 
@@ -915,14 +979,19 @@ def process_normal_frame(
     height: int,
     target_bbox: Optional[BBox],
     video_renderer: Optional[VideoRenderer] = None,
+    target_matched: bool = True,
 ):
     """Render one normal-mode frame for an already selected target bbox.
 
     The target is chosen before this call and independently of zoom, so the
     panel, bbox and skeleton always describe the same matched pose. Zoom
-    only changes the crop.
+    only changes the crop. A coasting target (``target_matched=False``) has
+    no pose; its predicted box is still drawn (§3.4, #71).
     """
-    target_result = pose_result_for_bbox(pose_results, target_bbox)
+    target_result = (
+        pose_for_selected_detection(pose_results, target_bbox, width, height)
+        if target_matched else None
+    )
     target_entry = target_result[0] if target_result is not None else None
     analysis = target_result[1] if target_result is not None else None
 
@@ -1215,6 +1284,7 @@ def process_video(
                     target_bbox = (
                         target_plan.bbox_for_frame(current_frame) if planned else None
                     )
+                    target_matched = planned and target_plan.is_matched(current_frame)
                     output_frame, latest_pose_analysis = process_fast_frame(
                         frame,
                         pose_backend,
@@ -1224,6 +1294,7 @@ def process_video(
                         target_bbox,
                         require_target=planned,
                         video_renderer=video_renderer,
+                        target_matched=target_matched,
                     )
                 else:
                     rects = run_yolo_detection(yolo_model, frame, yolo_device, yolo_half)
@@ -1246,8 +1317,10 @@ def process_video(
                     # Step 2: Select the target independently of zoom (Issue #15).
                     if active_target_mode == "longest" and target_plan is not None:
                         target_bbox = target_plan.bbox_for_frame(current_frame)
+                        target_matched = target_plan.is_matched(current_frame)
                     else:
                         target_bbox = target_selector.select(tracks)
+                        target_matched = target_selector.matched
 
                     output_frame, latest_pose_analysis = process_normal_frame(
                         frame,
@@ -1257,6 +1330,7 @@ def process_video(
                         height,
                         target_bbox,
                         video_renderer=video_renderer,
+                        target_matched=target_matched,
                     )
 
                 if latest_pose_analysis and latest_pose_analysis['score'] > best_score:
@@ -1309,6 +1383,11 @@ def process_video(
     if best_frame is not None and best_score > 0:
         if not write_image(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
             log_message(f"Error: could not write the best shot: {best_shot_path}")
+            if interrupted:
+                # The output failure is the outcome; still record the interrupt.
+                log_message(
+                    f"処理が中断されました ({frames_written} フレームまで出力): {output_dir}"
+                )
             raise OutputError(f"Could not write the best shot: {best_shot_path}")
         log_message(f"ベストショット: フレーム {best_frame_number} (スコア: {best_score}/100)")
     else:

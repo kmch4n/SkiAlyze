@@ -201,7 +201,7 @@ class Sam3dFastPipelineTest(unittest.TestCase):
     """The keypoint box drives target matching and the drawn bbox."""
 
     # Large frame: the skier covers about 2.4% of it, so the whole-image box
-    # would never pass the IoU > 0.05 match against a skier-sized plan box.
+    # would never pass the IoU >= 0.5 match against a skier-sized plan box.
     BIG_W, BIG_H = 1280, 960
 
     def _run(self, target_mode, plan=None):

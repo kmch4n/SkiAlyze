@@ -60,7 +60,7 @@ The pre-scan incurs a full separate detection/tracking pass, even in fast mode a
 | `longest` (plan exists) | That frame's bbox from the pre-scan plan | That frame's bbox from the pre-scan plan |
 | `largest` | Sticky tracked target: keep the current Deep SORT track while it is **usable** (§3.2), otherwise switch to the largest track **matched in this frame** | The full-frame pose with the largest `detection_bbox` in each frame (no tracker runs in fast mode) |
 
-- The selected bbox is matched to a pose with the existing rule (exact `detection_bbox` equality, otherwise the highest IoU **> 0.05**). The info panel, the bbox and the skeleton all describe that one matched pose.
+- The selected bbox is matched to a pose with the target-to-pose association rule of §3.4. The info panel, the bbox and the skeleton all describe that one matched pose. *Observed before #71:* exact `detection_bbox` equality, otherwise the highest IoU **> 0.05**, on every frame with a selected box.
 - **Missing target.** When the mode yields no bbox for a frame (the planned track is absent, or no confirmed track exists), or no pose matches the bbox, the frame has **no analysis**: no panel, no skeleton, and it is not considered for the best shot. Another person is **never** substituted. With zoom enabled, the crop follows the existing lost-target rule (hold the last target for up to 29 frames).
 - If a bbox was selected but no pose matched, that bbox is still drawn and still drives the zoom.
 - **Compatibility.** With zoom enabled, normal-video output is unchanged. Fast `longest` changes on frames where the planned track is absent: those frames previously fell back to the largest visible person. With zoom disabled, the selected person, the panel and the best shot can change, the overlay is now drawn, and `longest` adds the pre-scan cost. Scoring semantics are unchanged.
@@ -78,6 +78,8 @@ Rules:
 3. A **coasting** box whose predicted centre is outside the frame is never selected, recorded or used for zoom, even within the grace period. A matched box may have its original centre outside the frame; it is usable only when clipping leaves a non-empty box (§3.2 definition above).
 4. **Compatibility.** Normal `largest` now switches to a visible person after the grace period, instead of following a prediction for up to 30 frames. It never targets a box outside the frame. `longest` plans lose predicted frames beyond the grace period; those frames become missing-target frames, so zoom holds the last target (§3.1). Scoring semantics are unchanged.
 
+**Observed before #37 (`main@5bb6157` and earlier):** any confirmed track was eligible. The selector returned unclipped predicted boxes for up to 30 frames and could switch to a coasting track whose box lay entirely outside the frame. On `IMG_4460.mp4` (normal `largest`) the chosen track was coasting on 50 frames while another person was matched, 44 of those frames had no analysis, and 18 boxes lay fully outside the frame.
+
 ### 3.3 Selected box geometry: matched detection or prediction
 
 **Status:** Accepted ([#70](https://github.com/kmch4n/SkiSense/issues/70); owner decision, 2026-12-08). `usable_box` returns, before clipping to the frame:
@@ -93,7 +95,17 @@ The same box is used everywhere a selected box is used: sticky `largest` selecti
 
 **Compatibility.** Matched-frame target boxes, and therefore crops, change by the Kalman smoothing that was previously applied; coasting frames are unchanged. Sticky `largest` can choose a different person when two matched tracks are close in area. `longest` eligibility and ranking statistics change slightly because they now use detection boxes; on matched frames pose association (still the §3.1 rule) finds the exact detection more often. Scoring semantics are unchanged.
 
-**Observed before #37 (`main@5bb6157` and earlier):** any confirmed track was eligible. The selector returned unclipped predicted boxes for up to 30 frames and could switch to a coasting track whose box lay entirely outside the frame. On `IMG_4460.mp4` (normal `largest`) the chosen track was coasting on 50 frames while another person was matched, 44 of those frames had no analysis, and 18 boxes lay fully outside the frame.
+### 3.4 Target-to-pose association
+
+**Status:** Accepted ([#71](https://github.com/kmch4n/SkiSense/issues/71); owner decision, 2026-12-08: resolve in favor of truthful output and target identity). Another person's pose never fills a missing selected target.
+
+1. **Coasting target.** When the selected target is a coasting track (§3.2) in sticky `largest`, or a frame the `longest` plan recorded from a prediction, it has no detection of its own in that frame. The frame has **no pose and no score**; its predicted box is still drawn and still drives zoom (§3.1). This applies in normal and fast mode. `TargetTrackPlan` records which planned frames were matched.
+2. **Normal mode (matched target).** The pose is the one the backend estimated **for that very detection**: the entry whose `detection_bbox`, clipped to the frame, equals the selected box (the matched original detection, §3.3). There is no IoU fallback. If that detection produced no pose, the frame has no analysis.
+3. **Fast mode (full-frame poses, matched `longest` plan frame).** The poses come from the backend's own full-frame detection, so boxes never coincide exactly. Compute the IoU of every pose's clipped `detection_bbox` with the plan box. The best pose is used only when its IoU is **at least 0.5** and exceeds the second-best IoU by **at least 0.3**; otherwise the match is uncertain and the frame has no analysis. Fast `largest` (no plan) is unchanged: the pose with the largest `detection_bbox`.
+
+**Evidence for the fast-mode thresholds (YOLO26, CUDA, fast `longest`, after #70).** On 588 planned frames of two private multi-person clips (`IMG_4460.mp4`, `video2.mp4`), every frame whose best IoU was above 0.05 but below 0.2 (4 frames) showed a different, closer person on manual inspection of the crops; the old rule scored them. Correct matches of the planned skier had a best IoU of at least 0.53 (0.56–0.67 when the pose box included the skis); with two overlapping skiers, correct matches had a margin of at least 0.36 over the neighbour, while the two frames with margins of 0.16 and 0.24 could not be attributed reliably. On `S1040007.MP4` (one skier) the best IoU was at least 0.61 on all 1,040 planned frames. The thresholds rest on these three private clips, not on a labelled benchmark.
+
+**Compatibility.** Frames lose their analysis when the target is coasting, when a normal-mode detection has no pose, or when a fast-mode match is uncertain; the best shot can change. Measured before → after on the three clips is recorded in VID-08. Scoring semantics are unchanged.
 
 ## 4. Normal per-frame algorithm
 
@@ -102,7 +114,7 @@ For each successfully decoded frame (`current_frame` starts at 1):
 1. Run YOLOv8x detection. If the active mode is `largest`, update Deep SORT on every frame, even with zoom disabled.
 2. Compute `timestamp_ms = int(current_frame * 1000 / fps)`. This is based on the **one-based** frame index, not media presentation timestamps.
 3. Call `pose_backend.estimate(frame, detection_bbox, timestamp_ms=...)` once **per detected person**. Retain only non-`None` `(entry, analysis)` pairs.
-4. Select the target bbox for the frame (§3.1), independently of zoom, and match retained poses to it. No match yields `None` analysis.
+4. Select the target bbox for the frame (§3.1), independently of zoom, and match retained poses to it with the §3.4 rule (a coasting target has none; a matched target takes the pose estimated for its own detection). No match yields `None` analysis.
 5. With zoom **enabled**, compute the frame transform with `VideoRenderer.next_transform` from the clipped target bbox, centred on the selected entry's torso center converted to full-frame coordinates, if available ([zoom-and-rendering.md §8](zoom-and-rendering.md#8-default-zoom-framing-zoom-01-accepted-to-be)). With zoom **disabled**, use the uncropped frame and the identity transform.
 6. Draw the selected target's overlay and the info panel if an analysis is available; update `latest_pose_analysis` to the **current frame's** analysis or `None`.
 7. If this frame has an analysis with score **strictly greater** than the best seen so far, retain a **copy of the annotated frame**.
@@ -116,7 +128,7 @@ A person can be detected but have no usable pose; in that case its bbox may stil
 
 `process_fast_frame` calls `pose_backend.estimate_full_frame(frame)`. It does not invoke per-frame YOLOv8x, Deep SORT or the ROI `estimate` method.
 
-- With an active `longest` plan, select the pose whose `detection_bbox` matches that frame's plan bbox by exact equality or IoU > 0.05. If no pose matches, the target bbox may still be zoomed/drawn but no pose score is available. If the plan has **no bbox for the frame**, the frame has no analysis (§3.1). Before #15 it fell back to the largest pose.
+- With an active `longest` plan, select the pose for that frame's plan bbox with the full-frame rule of §3.4 (IoU ≥ 0.5 and a margin ≥ 0.3 over the second-best pose; a predicted plan frame has no pose). If no pose qualifies, the target bbox is still zoomed/drawn but no pose score is available. *Observed before #71:* exact equality or IoU > 0.05. If the plan has **no bbox for the frame**, the frame has no analysis (§3.1). Before #15 it fell back to the largest pose.
 - With active `largest`, choose the pose with the largest `detection_bbox` area. Ties follow the backend's result order. Under SAM3D this is normally the only person returned (§5.1).
 - If zoom is enabled, pass the chosen bbox (or the selected pose's bbox in `largest` mode) and the selected torso center to `VideoRenderer.next_transform`.
 - If zoom is disabled, use identity coordinates and draw the selected full-frame pose.
@@ -142,7 +154,7 @@ YOLO26/YOLO11 pose models detect people during full-frame inference. SAM3D has *
 3. **Person box from keypoints.** Each entry's `bbox` and `detection_bbox` are the same box, derived from the person's projected 2D keypoints and never from the upstream box ([pose-backends-and-data-contracts.md §5.1](pose-backends-and-data-contracts.md#51-full-frame-keypoint-box-vid-04)). The entry carries `bbox_source = "keypoints"`. A person without at least 2 usable keypoints produces no entry.
 4. **Multi-person scenes are unsupported.** With one whole-image box, upstream normally estimates **one** person per frame. Other skiers are ignored, or their joints may be blended into that estimate. SkiSense does not detect, separate or reject such scenes; the warning in item 1 is the only signal. Target choice is limited accordingly:
    - `largest` picks the largest keypoint box among the people upstream returned, normally the only one.
-   - `longest` matches the pre-scan plan bbox to the keypoint box with the §3.1 rule (exact equality or IoU > 0.05). The plan identifies the intended skier, but the estimated pose may belong to whoever dominates the image. A pose that does not overlap the planned bbox is not scored, and another person is never substituted.
+   - `longest` matches the pre-scan plan bbox to the keypoint box with the full-frame rule of §3.4 (IoU ≥ 0.5 and a margin ≥ 0.3; before #71, exact equality or IoU > 0.05). The plan identifies the intended skier, but the estimated pose may belong to whoever dominates the image. A pose that does not overlap the planned bbox is not scored, and another person is never substituted.
 5. **Unchanged.** YOLO fast mode, normal SAM3D video, still images, `compare.py`, scoring semantics and output files are unchanged. 3D knee/hip/ankle angles do not depend on the box. 2D measurements (shoulder tilt, centers) are computed in the same full-frame pixel geometry, only re-based to the new box origin, so scores are unchanged for the same upstream output.
 
 **Non-goals.** No extra person detector, no per-person boxes supplied to SAM3D in fast mode, and no automatic multi-person detection or rejection. A future option (A), real person boxes from an explicit detector, needs its own specification and performance evidence.
