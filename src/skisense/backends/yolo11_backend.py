@@ -45,6 +45,23 @@ class _YoloLandmark:
         self.presence = visibility
 
 
+#: Minimum IoU between a ROI pose box and the requested detection box for the
+#: pose to be attributed to that person (docs/spec/pose-backends-and-data-
+#: contracts.md §4 step 4, Issue #64). Fixed, not a setting.
+ROI_MATCH_MIN_IOU = 0.3
+
+
+
+def _box_iou(xyxy, target_box) -> float:
+    """IoU of a pose box ``(x1, y1, x2, y2)`` with a target ``(x, y, w, h)``."""
+    x1, y1, x2, y2 = (float(v) for v in xyxy)
+    tx, ty, tw, th = (float(v) for v in target_box)
+    ix = max(0.0, min(x2, tx + tw) - max(x1, tx))
+    iy = max(0.0, min(y2, ty + th) - max(y1, ty))
+    intersection = ix * iy
+    union = max(0.0, x2 - x1) * max(0.0, y2 - y1) + tw * th - intersection
+    return intersection / union if union > 0 else 0.0
+
 def _resolve_pose_device(device, use_gpu: bool, device_str: str):
     """Translate the shared device triple into Ultralytics device/half args."""
     if device_str == "cuda":
@@ -265,8 +282,10 @@ class Yolo11Backend(PoseBackend):
     def _infer_landmarks(self, roi, target_box=None):
         """Run YOLO-Pose on a ROI and return a COCO-17 landmark list, or None.
 
-        When multiple persons are detected inside the padded ROI, match the
-        requested detection box before using confidence as a fallback.
+        With a requested ``target_box`` (ROI pixels, ``x, y, w, h``) the pose
+        box with the greatest IoU is used only if that IoU is at least
+        ``ROI_MATCH_MIN_IOU``; otherwise ``None`` (#64). Without a target the
+        most confident person is used.
         """
         with SuppressStderr():
             results = self._model(
@@ -286,30 +305,19 @@ class Yolo11Backend(PoseBackend):
 
         boxes = getattr(result, "boxes", None)
         person_idx = 0
-        if (target_box is not None and boxes is not None
-                and boxes.xyxy is not None and len(boxes.xyxy) > 1):
-            tx, ty, tw, th = target_box
-            target = (tx, ty, tx + tw, ty + th)
-            coordinates = boxes.xyxy.cpu().numpy()
-            overlaps = []
-            for x1, y1, x2, y2 in coordinates:
-                ix1, iy1 = max(x1, target[0]), max(y1, target[1])
-                ix2, iy2 = min(x2, target[2]), min(y2, target[3])
-                intersection = max(0, ix2 - ix1) * max(0, iy2 - iy1)
-                box_area = max(0, x2 - x1) * max(0, y2 - y1)
-                target_area = tw * th
-                union = box_area + target_area - intersection
-                overlaps.append(intersection / union if union > 0 else 0.0)
-            if max(overlaps) > 0:
-                person_idx = int(max(range(len(overlaps)), key=overlaps.__getitem__))
-            else:
-                center_x, center_y = tx + tw / 2, ty + th / 2
-                distances = [
-                    (float((x1 + x2) / 2) - center_x) ** 2
-                    + (float((y1 + y2) / 2) - center_y) ** 2
-                    for x1, y1, x2, y2 in coordinates
-                ]
-                person_idx = int(min(range(len(distances)), key=distances.__getitem__))
+        if target_box is not None:
+            # Attribute a pose to the requested person only when its box
+            # overlaps the requested box enough, even if it is the only one;
+            # otherwise this pass has no pose for that person (#64).
+            if boxes is None or boxes.xyxy is None or len(boxes.xyxy) == 0:
+                return None
+            overlaps = [
+                _box_iou(coordinates, target_box)
+                for coordinates in boxes.xyxy.cpu().numpy()
+            ]
+            person_idx = int(max(range(len(overlaps)), key=overlaps.__getitem__))
+            if overlaps[person_idx] < ROI_MATCH_MIN_IOU:
+                return None
         elif boxes is not None and boxes.conf is not None and len(boxes.conf) > 1:
             conf_tensor = boxes.conf.cpu().numpy()
             person_idx = int(conf_tensor.argmax())
