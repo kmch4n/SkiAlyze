@@ -20,6 +20,17 @@ class InputError(SkiSenseError):
     """The input is missing, unreadable or has invalid metadata."""
 
 
+class ComparisonInputError(InputError, ValueError):
+    """``compare()`` cannot use its input (Issue #73).
+
+    Also a ``ValueError`` so callers that caught the former type keep working.
+    """
+
+
+class MissingComparisonInputError(ComparisonInputError, FileNotFoundError):
+    """The comparison input file does not exist (Issue #73)."""
+
+
 class UnsupportedModeError(SkiSenseError):
     """The selected backend cannot run the requested processing mode."""
 

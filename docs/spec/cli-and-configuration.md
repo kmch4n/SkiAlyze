@@ -56,7 +56,25 @@ python compare.py ski.mp4 --frames 30,90 --models yolo11,yolo26
 python compare.py input_file [--models sam3d,yolo11,yolo26,rtmw3d] [--frames 30,90]
 ```
 
-`input_file` is required; relative paths resolve under `input/`, absolute paths are used directly. The default models are `sam3d,yolo11,yolo26,rtmw3d`. Models must be known, unique, and nonempty; failures raise `ValueError`. `--frames` is a comma-separated list of **zero-based** video frame numbers; omitted/empty chooses three evenly spaced interior frames. The CLI converts tokens to integers without friendly validation. For images, frame selection is ignored and index `0` is used. See [model-comparison.md](model-comparison.md).
+`input_file` is required; relative paths resolve under `input/`, absolute paths are used directly. The default models are `sam3d,yolo11,yolo26,rtmw3d`. Models must be known, unique, and nonempty. `--frames` is a comma-separated list of **zero-based** video frame numbers; omitted/empty chooses three evenly spaced interior frames. For images, frame selection is ignored and index `0` is used. See [model-comparison.md](model-comparison.md).
+
+### 2.1 Comparison CLI outcomes and exit codes (CMP-04)
+
+**Accepted ([#73](https://github.com/kmch4n/SkiSense/issues/73); owner decision: extend the `run.py` outcome convention, [output-and-failure-semantics §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes), to `compare.py`).**
+
+| Case | When | Result |
+| --- | --- | --- |
+| Malformed arguments | `--models` is empty or has an empty, duplicate or unknown name; a `--frames` token is not a non-negative integer (empty tokens are ignored, so `--frames ""` still means the default frames) | argparse usage error, **exit 2**, before any file access or model loading |
+| Expected input failure | The input file is missing; an image cannot be decoded; a video cannot be opened; a requested frame is outside `0..frame_count-1` or cannot be read; no frame is selected; no person is detected in any selected frame | `Error: <message>` on stderr, no traceback, **exit 1**. No output directory exists yet |
+| Expected output failure | The comparison directory, `results.json` or `index.html` cannot be written | `Error: <message>` naming the file, no traceback, **exit 1**. Files already written are kept |
+| Interrupted | `KeyboardInterrupt` (Ctrl+C) anywhere in the run | `Comparison interrupted` on stderr, **exit 130**. The backend being evaluated is closed by the existing `finally` (and the CUDA cache cleared on CUDA); files already written are kept, and `results.json` / `index.html` are not written if the interrupt came before them |
+| Unexpected error | Any other exception, for example a detector that fails to load | Propagates with its traceback (exit 1) |
+
+Per-model and per-frame errors stay recorded in `results.json` as before ([model-comparison §3](model-comparison.md#3-model-evaluation-lifecycle)); they do not change the exit code.
+
+`compare()` raises the expected failures as `ComparisonInputError` and `OutputError` from `src/skisense/errors.py`. `ComparisonInputError` is a `SkiSenseError` and also a `ValueError`, and the missing-input case (`MissingComparisonInputError`) is also a `FileNotFoundError`, so programmatic callers that caught the former `ValueError` / `FileNotFoundError` keep working. An invalid model list passed programmatically still raises a plain `ValueError`.
+
+*Observed before #73:* malformed `--frames` raised `ValueError: invalid literal for int()`, an invalid `--models` list raised `ValueError`, a missing input `FileNotFoundError`, and Ctrl+C `KeyboardInterrupt`; each printed a traceback and exited 1.
 
 ## 3. Settings precedence and parsing
 

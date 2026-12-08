@@ -62,6 +62,13 @@ accessible, the affected column records `status: error` in `results.json`.
 Other selected models continue. Check each column's status before
 interpreting the comparison.
 
+`compare.py` exits with `2` for malformed `--models` or `--frames` values,
+`1` with a one-line `Error:` message for a missing or unreadable input, an
+out-of-range frame, no detected person or a failed output write, and `130`
+when interrupted with Ctrl+C. Per-model errors in `results.json` do not
+change the exit code. See the
+[comparison CLI contract](spec/cli-and-configuration.md#21-comparison-cli-outcomes-and-exit-codes-cmp-04).
+
 ## Interpretation
 
 The columns show the same source pixels. YOLO11, YOLO26, and SAM 3D Body
