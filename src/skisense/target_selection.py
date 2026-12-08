@@ -23,6 +23,9 @@ def usable_box(
     (``time_since_update == 0``), or when it is coasting for at most
     ``coast_frames`` frames with its predicted centre inside the frame.
     Without a frame size, boxes are neither clipped nor centre-checked.
+
+    The box is the frame's original detection when matched and the Kalman
+    prediction while coasting (§3.3, Issue #70).
     """
     if not track.is_confirmed():
         return None
@@ -30,7 +33,10 @@ def usable_box(
     if coasting > coast_frames:
         return None
 
-    left, top, right, bottom = (float(v) for v in track.to_ltrb())
+    ltrb = track.to_ltrb(orig=True, orig_strict=True) if coasting == 0 else track.to_ltrb()
+    if ltrb is None:
+        return None
+    left, top, right, bottom = (float(v) for v in ltrb)
     if frame_width is not None and frame_height is not None:
         if coasting > 0:
             center_x, center_y = (left + right) / 2, (top + bottom) / 2

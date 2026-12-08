@@ -32,7 +32,7 @@ class _Track:
     def is_confirmed(self):
         return self._confirmed
 
-    def to_ltrb(self):
+    def to_ltrb(self, orig=False, orig_strict=False):
         return self._ltrb
 
 

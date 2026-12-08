@@ -7,25 +7,16 @@ Contracts: VID-06
 import unittest
 from unittest.mock import MagicMock, patch
 
-import numpy as np
-from deep_sort_realtime.deepsort_tracker import DeepSort
-
-from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module
+from tests.fakes import (
+    EmbeddingFreeTracker,
+    FakeBackend,
+    PipelineHarness,
+    coco_pose,
+    video_module,
+)
 
 W, H = 640, 480
 PERSON = (200, 100, 80, 240)
-
-
-class EmbeddingFreeTracker:
-    """The installed Deep SORT with fixed appearance embeddings, so no
-    embedder weights are loaded; confirmation logic is the library's own."""
-
-    def __init__(self, n_init: int):
-        self._tracker = DeepSort(max_age=30, n_init=n_init, embedder=None)
-
-    def update_tracks(self, detections, frame=None):
-        embeds = [np.ones(8, np.float32) for _ in detections]
-        return self._tracker.update_tracks(detections, embeds=embeds)
 
 
 def _first_confirmed_frame(n_init: int, frames: int = 5):

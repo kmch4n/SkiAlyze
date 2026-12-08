@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import numpy as np
 import torch
+from deep_sort_realtime.deepsort_tracker import DeepSort
 
 from src.skisense.pose_topology import COCO_17
 
@@ -50,6 +51,51 @@ class FakeTracker:
     def update_tracks(self, detections, frame=None) -> List[Any]:
         self.update_calls += 1
         return list(self._tracks)
+
+
+class EmbeddingFreeTracker:
+    """The installed Deep SORT with fixed appearance embeddings.
+
+    No embedder weights are loaded; confirmation, matching, Kalman prediction
+    and ``to_ltrb(orig=...)`` are the library's own (#69, #70).
+    """
+
+    def __init__(self, n_init: int = 1, max_age: int = 30):
+        self._tracker = DeepSort(max_age=max_age, n_init=n_init, embedder=None)
+
+    def update_tracks(self, detections, frame=None):
+        embeds = [np.ones(8, np.float32) for _ in detections]
+        return self._tracker.update_tracks(detections, embeds=embeds)
+
+
+class FakeTrack:
+    """Deep SORT track stand-in whose detection and prediction can differ.
+
+    ``to_ltrb()`` returns the Kalman box ``predicted`` (default ``detection``);
+    ``to_ltrb(orig=True, orig_strict=True)`` returns ``detection`` on a matched
+    frame and ``None`` while coasting, like ``deep_sort_realtime``.
+    """
+
+    def __init__(self, track_id, detection: Optional[BBox], predicted: Optional[BBox] = None,
+                 coasting: int = 0, confirmed: bool = True):
+        self.track_id = track_id
+        self.detection = detection if coasting == 0 else None
+        self.predicted = predicted or detection
+        self.time_since_update = coasting
+        self._confirmed = confirmed
+
+    def is_confirmed(self) -> bool:
+        return self._confirmed
+
+    def to_ltrb(self, orig: bool = False, orig_strict: bool = False):
+        box = self.predicted
+        if orig:
+            if self.detection is not None:
+                box = self.detection
+            elif orig_strict:
+                return None
+        x, y, w, h = box
+        return (x, y, x + w, y + h)
 
 
 class FakeCapture:

@@ -78,6 +78,21 @@ Rules:
 3. A **coasting** box whose predicted centre is outside the frame is never selected, recorded or used for zoom, even within the grace period. A matched box may have its original centre outside the frame; it is usable only when clipping leaves a non-empty box (§3.2 definition above).
 4. **Compatibility.** Normal `largest` now switches to a visible person after the grace period, instead of following a prediction for up to 30 frames. It never targets a box outside the frame. `longest` plans lose predicted frames beyond the grace period; those frames become missing-target frames, so zoom holds the last target (§3.1). Scoring semantics are unchanged.
 
+### 3.3 Selected box geometry: matched detection or prediction
+
+**Status:** Accepted ([#70](https://github.com/kmch4n/SkiSense/issues/70); owner decision, 2026-12-08). `usable_box` returns, before clipping to the frame:
+
+- on a **matched** frame (`time_since_update == 0`): that frame's original detection box, `track.to_ltrb(orig=True, orig_strict=True)`, which is the YOLOv8x box Deep SORT matched to the track;
+- on an eligible **coasting** frame (§3.2): the Kalman-predicted box, `track.to_ltrb()`, because no detection exists.
+
+The same box is used everywhere a selected box is used: sticky `largest` selection and its area comparison, the `longest` pre-scan statistics (median matched height, mean area, centring) and its frame→bbox plan, pose association (§3.1) and zoom framing ([zoom-and-rendering.md §8](zoom-and-rendering.md#8-default-zoom-framing-zoom-01-accepted-to-be)). Clipping, the centre check for coasting boxes and the non-empty rule of §3.2 are unchanged. A matched track that unexpectedly reports no original detection is treated as not usable in that frame rather than falling back to the prediction.
+
+**Rationale.** The overlay draws the matched pose's `detection_bbox`, while framing used the Kalman box; when a skier crouched or widened, the two differed and the drawn box and skeleton could fall outside the 5% safe margin of #23. With the original detection, the framed box and the drawn box are the same rectangle on matched frames, and normal-mode pose association compares a detection with itself.
+
+**Observed before #70 (`main@4736373` and earlier):** `usable_box` returned the Kalman-predicted `to_ltrb()` on every frame, matched or coasting. A deep_sort_realtime simulation of a skier who crouches and widens showed a 60 px deviation from the detection, still 35 px five frames later.
+
+**Compatibility.** Matched-frame target boxes, and therefore crops, change by the Kalman smoothing that was previously applied; coasting frames are unchanged. Sticky `largest` can choose a different person when two matched tracks are close in area. `longest` eligibility and ranking statistics change slightly because they now use detection boxes; on matched frames pose association (still the §3.1 rule) finds the exact detection more often. Scoring semantics are unchanged.
+
 **Observed before #37 (`main@5bb6157` and earlier):** any confirmed track was eligible. The selector returned unclipped predicted boxes for up to 30 frames and could switch to a coasting track whose box lay entirely outside the frame. On `IMG_4460.mp4` (normal `largest`) the chosen track was coasting on 50 frames while another person was matched, 44 of those frames had no analysis, and 18 boxes lay fully outside the frame.
 
 ## 4. Normal per-frame algorithm
