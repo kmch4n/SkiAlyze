@@ -19,6 +19,18 @@ Options:
                Write source-size or 720x1280 portrait annotated video.
     --center-person
                Keep the selected visible person centered; pad frame edges.
+    --zoom-ratio R, --zoom-max-scale S
+               How large the skier appears in zoomed or portrait output:
+               the target share of the output area [0.05-0.95] and the
+               maximum magnification [1-20] (override .env for this run).
+    --stabilize
+               Two-pass, smoothed framing that keeps the chest centred.
+    --no-box, --no-skeleton, --no-info-panel
+               Hide the target box, the skeleton or the information panel.
+    --ski-trajectory
+               Two-pass per-ski trails, ski_trajectory.json and panoramas;
+               --no-ski-trails, --no-ski-lines and --no-ski-panorama switch
+               its parts off.
     --image    Process a single image instead of a video
 
 Examples:
@@ -27,6 +39,8 @@ Examples:
     python run.py --target-mode largest    # Video: largest-person target
     python run.py --pose-backend sam3d     # Video: 3D pose engine
     python run.py video.mp4 --video-format portrait --center-person
+    python run.py video.mp4 --video-format portrait --zoom-ratio 0.2
+    python run.py video.mp4 --ski-trajectory --video-format portrait --stabilize --no-box
     python run.py my_ski_video.mp4         # Video: specific file
     python run.py skier.jpg --image        # Image: input/skier.jpg
 
@@ -34,11 +48,27 @@ Configuration:
     Edit .env (see .env.example) to change settings.
 """
 import argparse
+import math
 import sys
 
 from src.skisense import process_image, process_video
 from src.skisense.backends import AVAILABLE_BACKENDS
 from src.skisense.errors import SkiSenseError
+from src.skisense.main import OverlayOptions
+
+
+def _bounded_float(low: float, high: float):
+    """argparse type: a finite float within ``[low, high]`` (CLI-03)."""
+    def parse(text: str) -> float:
+        try:
+            value = float(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+        if not math.isfinite(value) or not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"must be within [{low:g}, {high:g}]: {text}")
+        return value
+    return parse
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
@@ -91,7 +121,67 @@ if __name__ == "__main__":
         help="Keep the selected visible person centered, padding at frame edges (video only)",
     )
 
+    parser.add_argument(
+        "--zoom-ratio", type=_bounded_float(0.05, 0.95), default=None, metavar="R",
+        help=(
+            "Share of the output area the selected skier should fill, 0.05-0.95; "
+            "overrides SKISENSE_ZOOM_TARGET_AREA_RATIO (video only)"
+        ),
+    )
+    parser.add_argument(
+        "--zoom-max-scale", type=_bounded_float(1.0, 20.0), default=None, metavar="S",
+        help="Maximum zoom magnification, 1-20; overrides SKISENSE_ZOOM_MAX_SCALE (video only)",
+    )
+    parser.add_argument(
+        "--stabilize", action="store_true",
+        help=(
+            "Two-pass smoothed framing that keeps the chest centred and zooms in "
+            "rather than padding (video only; not with --fast or --center-person)"
+        ),
+    )
+    parser.add_argument(
+        "--no-box", action="store_true", help="Do not draw the target box (video only)",
+    )
+    parser.add_argument(
+        "--no-skeleton", action="store_true", help="Do not draw the skeleton (video only)",
+    )
+    parser.add_argument(
+        "--no-info-panel", action="store_true",
+        help="Do not draw the pose information panel (video only)",
+    )
+    parser.add_argument(
+        "--ski-trajectory", action="store_true",
+        help=(
+            "Track each ski: two-pass trails, ski_trajectory.json and panoramas "
+            "(video only; not with --fast)"
+        ),
+    )
+    parser.add_argument(
+        "--no-ski-trails", action="store_true",
+        help="With --ski-trajectory: do not draw the trails and ski points",
+    )
+    parser.add_argument(
+        "--no-ski-lines", action="store_true",
+        help="With --ski-trajectory: do not draw the ski lines",
+    )
+    parser.add_argument(
+        "--no-ski-panorama", action="store_true",
+        help="With --ski-trajectory: do not write ski_panorama_segNN.jpg",
+    )
+
     args = parser.parse_args()
+    video_only = {
+        "--zoom-ratio": args.zoom_ratio is not None,
+        "--zoom-max-scale": args.zoom_max_scale is not None,
+        "--stabilize": args.stabilize,
+        "--no-box": args.no_box,
+        "--no-skeleton": args.no_skeleton,
+        "--no-info-panel": args.no_info_panel,
+        "--ski-trajectory": args.ski_trajectory,
+        "--no-ski-trails": args.no_ski_trails,
+        "--no-ski-lines": args.no_ski_lines,
+        "--no-ski-panorama": args.no_ski_panorama,
+    }
 
     if args.image:
         if args.high:
@@ -104,8 +194,20 @@ if __name__ == "__main__":
             parser.error("--image cannot be combined with --video-format")
         if args.center_person:
             parser.error("--image cannot be combined with --center-person")
+        for flag, given in video_only.items():
+            if given:
+                parser.error(f"--image cannot be combined with {flag}")
     elif args.high and args.fast:
         parser.error("--high cannot be combined with --fast")
+    if args.stabilize and args.fast:
+        parser.error("--stabilize cannot be combined with --fast")
+    if args.stabilize and args.center_person:
+        parser.error("--stabilize cannot be combined with --center-person")
+    if args.ski_trajectory and args.fast:
+        parser.error("--ski-trajectory cannot be combined with --fast")
+    for flag in ("--no-ski-trails", "--no-ski-lines", "--no-ski-panorama"):
+        if video_only[flag] and not args.ski_trajectory:
+            parser.error(f"{flag} requires --ski-trajectory")
 
     # Exit codes: docs/spec/output-and-failure-semantics.md §3.2 (Issue #24).
     try:
@@ -123,6 +225,18 @@ if __name__ == "__main__":
                 pose_backend_name=args.pose_backend,
                 video_format=args.video_format or "source",
                 center_person=args.center_person,
+                zoom_ratio=args.zoom_ratio,
+                zoom_max_scale=args.zoom_max_scale,
+                stabilize=args.stabilize,
+                overlay=OverlayOptions(
+                    box=not args.no_box,
+                    skeleton=not args.no_skeleton,
+                    info_panel=not args.no_info_panel,
+                ),
+                ski_trajectory=args.ski_trajectory,
+                ski_trails=not args.no_ski_trails,
+                ski_lines=not args.no_ski_lines,
+                ski_panorama=not args.no_ski_panorama,
             )
     except SkiSenseError as exc:
         # The cause is already logged by the pipeline.

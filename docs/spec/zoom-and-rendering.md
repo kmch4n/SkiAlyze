@@ -84,3 +84,43 @@ The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defi
 **Compatibility.** Framing of default zoomed output changes: upright and close skiers are shown smaller, with their whole box visible; short or wide boxes keep the area-based scale. Pixels are sampled with one affine warp instead of an integer crop and resize, so even unchanged crops can differ by interpolation rounding. Output dimensions, filenames, FPS, frame count and scores are unchanged. `ZoomTracker` and `transform_point_to_zoom` remain available for compatibility and still-image drawing, but default video no longer uses them.
 
 **Acceptance.** Deterministic tests cover aspect extremes (the four #23 cases), scale 1 and scale `s_max`, frame-edge targets (no padding, box kept inside the crop), torso centres offset from the box centre, boxes larger than the safe rectangle, the 29/30-frame hold and reset, partially visible rectangles being drawn, and a `process_video` run proving that default zoomed output goes through the renderer while zoom-off output stays the identity. Visual review on real footage must confirm the framing before claiming usability.
+
+## 9. Stabilized framing (STAB-01)
+
+**Accepted (to-be), 2026-12-08.** *Observed:* the renderer of §8 and [mobile-video-and-centering.md](mobile-video-and-centering.md) recomputes the crop from scratch every frame. Pose and detection jitter therefore shake the whole picture, and the torso centre, although it is the requested crop centre, leaves the canvas centre whenever the crop is shifted or padded at a source edge. On five reviewed clips the portrait crop's zoom changed by 4–12 % per frame (p95) and, with in-source clamping, the chest sat a median 8–53 output pixels off centre.
+
+**Option.** `--stabilize` (video only, normal mode). It is an argparse error (exit 2) with `--image`, `--fast` or `--center-person`. It makes the run two-pass ([video-processing.md §8](video-processing.md#8-two-pass-rendering-vid-09)). When the run has no renderer (source format with zoom disabled) it logs a warning that it has no effect and the run stays one-pass.
+
+**Rules.** Let `a = output_width / output_height`, `W×H` the source, `base_w` the renderer's base width (§8 for source output, [mobile-video-and-centering.md §3](mobile-video-and-centering.md#3-geometry-and-target-loss-behavior-mob-02) for portrait).
+
+1. **Product zoom.** The `VideoRenderer` crop of each frame, computed from the same selected box and torso centre as a one-pass run, gives the wanted width `want_w = min(crop_w, base_w)`. All rules of §8 or of the portrait contract, including the zoom options, the 29-frame hold and the 30th-frame reset, apply to it.
+2. **Chest centre.** The torso centre of the selected pose is moved into the camera-compensated reference frame ([ski-trajectory.md §4](ski-trajectory.md#4-camera-motion-and-segments-ski-03)), smoothed per (segment, target identity) with the gap split, Hampel filter and spline of [ski-trajectory.md §5](ski-trajectory.md#5-smoothing-and-trails-ski-04) at time scale `SKISENSE_STABILIZE_CENTER_SEC`, and mapped back into each frame. Frames inside a smoothed piece use it as the crop centre `(cx, cy)`; other frames use the product crop's centre. Smoothing in the reference frame removes pose jitter but keeps the real camera shake, so the crop follows the actual chest. Smoothing in frame pixels instead lagged the chest; a long time scale removed the skier's side-to-side turns and lost the feet in up to half of the frames.
+3. **Zoom in rather than pad.** `fit_w = min(2cx, 2(W−cx), 2cy·a, 2(H−cy)·a)` is the widest crop centred on the chest that stays inside the source. `feet_w = max(feet_y − cy, 0) / 0.45 · a`, where `feet_y` is the bottom of the selected box, is the narrowest crop that keeps the feet in the upper 95 % of the output with the chest centred (`0` without a box). The width target is `min(want_w, max(fit_w, want_w / SKISENSE_STABILIZE_MAX_EXTRA_ZOOM, feet_w))`.
+4. **Smooth the zoom.** `log(width)` is smoothed per run of frames with the same segment and target identity (a missing target keeps the last identity) by the cubic smoothing spline with `λ = (SKISENSE_STABILIZE_ZOOM_SEC × fps)⁴`, for runs of at least 6 frames.
+5. **Final crop.** `w = min(max(smoothed width, feet_w), base_w)`, `h = w / a`, centred on `(cx, cy)` and then clamped inside the source. No black padding is ever rendered. Only when rule 3's limits or the clamp bind does the chest move off centre.
+
+**Settings.**
+
+| Variable | Default | Range / effect |
+| --- | --- | --- |
+| `SKISENSE_STABILIZE_CENTER_SEC` | `0.07` | Float [0,1]; chest smoothing time scale |
+| `SKISENSE_STABILIZE_ZOOM_SEC` | `0.5` | Float [0,5]; zoom smoothing time scale; `0` disables it |
+| `SKISENSE_STABILIZE_MAX_EXTRA_ZOOM` | `1.5` | Float [1,4]; how far beyond the product zoom the crop may zoom in to keep the chest centred; `1` never zooms in |
+
+**Unchanged.** Target selection, analysis, scores, output size, filename and frame count. The overlays use the stabilized crop as their transform.
+
+**Evidence that motivated the defaults (PoC, 2026-12-08, portrait, five clips).** Zoom change per frame p95 fell from 3.9–12.0 % to 0.2–1.8 %; the second difference of the crop centre (p95) fell from 26–85 to 3.6–7.8 output pixels; the median chest offset fell to 4.2–6.1 px; the feet left the crop in 0 % of frames (0.7 % on a broadcast clip, equal to the unsmoothed product framing); the box edge (head or poles) was clipped in up to 12 % of frames, 33 % on the broadcast clip. These are PoC numbers, not a product regression baseline.
+
+**Acceptance.** Deterministic tests: crops always lie inside the source with the output aspect; a chest-centred crop that fits is centred within 1 px; a chest near an edge zooms in up to the extra-zoom limit; the feet limit wins over extra zoom and over smoothing; zoom jitter is reduced; runs split at a segment or target change; frames without a chest fall back to the product centre; the option rules of the CLI.
+
+## 10. Overlay visibility options (OVL-01)
+
+**Accepted (to-be), 2026-12-08.** Video runs (one-pass and two-pass, normal and fast, every format) accept:
+
+| Option | Effect when given |
+| --- | --- |
+| `--no-box` | The selected target rectangle is not drawn. |
+| `--no-skeleton` | The skeleton bones and joints are not drawn. |
+| `--no-info-panel` | The information panel is not drawn. |
+
+They change rendered pixels of the video and `best_shot.jpg` only. Analysis, scores and best-shot choice are unchanged. All are video-only (argparse error with `--image`, exit 2). Without them the drawing is unchanged. Ski overlay options are in [ski-trajectory.md §2](ski-trajectory.md#2-public-options-and-mode-matrix-ski-01).

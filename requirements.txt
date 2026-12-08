@@ -14,3 +14,5 @@ setuptools>=75.8.2
 ultralytics>=8.4.215
 tqdm>=4.66.0
 python-dotenv>=1.0.0
+# make_smoothing_spline (ski trails, --stabilize) needs SciPy 1.10.
+scipy>=1.10

@@ -25,6 +25,8 @@ SkiSense は映像中のスキーヤーを検出し、姿勢を推定して、�
 - **自動ズーム** — 選択した滑走者を追い、その人物の枠全体を各辺5%の余白付きで画面に収める。等倍より小さくはしない
 - **縦型動画・中央配置** — 720×1280の縦型出力と、選択した人物を中央に置くオプション
 - **ベストショット抽出** — 最高スコアのフレームを自動保存
+- **板の軌跡（任意）** — `--ski-trajectory` で左右の板ごとに滑らかな軌跡を描く。カメラが振れても軌跡は雪面に貼り付いたまま残る。`ski_trajectory.json` とカメラのショットごとのパノラマ画像も出力する（[仕様](docs/spec/ski-trajectory.md)）。画像上の追跡位置を可視化したもので、計測値ではない
+- **ブレの少ない画角（任意）** — `--stabilize` で切り出し範囲を時間方向に滑らかにし、胸を画面中央に保つ。黒い余白は出さず、必要ならズームインする
 
 ## クイックスタート
 
@@ -49,12 +51,27 @@ python run.py --fast video.mp4                   # 全画面姿勢推定（longe
 python run.py --pose-backend sam3d video.mp4     # 3D エンジン（CUDA 必須）
 python run.py --pose-backend yolo11 video.mp4    # 従来の 2D エンジン
 python run.py video.mp4 --video-format portrait --center-person  # 縦型で人物を中央に配置
+python run.py video.mp4 --video-format portrait --zoom-ratio 0.2   # 人物を小さめに映す
+python run.py video.mp4 --ski-trajectory --video-format portrait --stabilize --no-box
 python run.py skier.jpg --image                  # 静止画を処理
 ```
 
 出力は `output/YYYYMMDD_HHMMSS/`（`video_pose.mp4` / `best_shot.jpg` / 入力のコピー）。同名のディレクトリが既にある場合は `_2`、`_3` の順に接尾辞を付ける。入力のコピーは元の拡張子を保つ（例: `video.mov`）。`run.py` の終了コードは、成功が 0、失敗（入力が不正、出力の書き込み失敗、想定外のエラー）が 1、引数の誤りが 2、`q` や Ctrl+C での中断が 130 である。詳細は [docs/spec/output-and-failure-semantics.md](docs/spec/output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) を参照。
 
 `--video-format portrait` は720×1280の `video_pose_portrait.mp4` を出力する。縦型では要求された追加ズーム倍率を75%に抑え、人物の周囲に余裕を持たせる。人物を収めるための制限を適用する前の倍率は1以上に保つ。`--center-person` を併用すると、選択した人物の画面内に見えている枠の中心を動画の中央に置く。画面端で足りない部分は黒い余白になる。人物を検出できないフレームでは中央配置を保証できない。どちらも動画専用のオプションで、出力MP4は音声なしの `mp4v` 形式である。スマートフォンでの再生可否は機種で確認が必要。[詳しい仕様](docs/spec/mobile-video-and-centering.md)を参照。
+
+動画専用の表示オプション:
+
+| オプション | 効果 |
+| --- | --- |
+| `--zoom-ratio R` | 人物の枠が出力画面に占める面積の割合。0.05〜0.95（既定は `SKISENSE_ZOOM_TARGET_AREA_RATIO` の 0.35） |
+| `--zoom-max-scale S` | ズーム倍率の上限。1〜20（既定は `SKISENSE_ZOOM_MAX_SCALE` の 5） |
+| `--stabilize` | 2パスで画角を滑らかにし、胸を中央に保つ。余白は出さない。`--fast`・`--center-person` とは併用不可 |
+| `--no-box` / `--no-skeleton` / `--no-info-panel` | 人物の枠・骨格・情報パネルを描かない |
+| `--ski-trajectory` | 2パスで板ごとの軌跡を描き、`ski_trajectory.json` と `ski_panorama_segNN.jpg` を出力する。`--fast` とは併用不可 |
+| `--no-ski-trails` / `--no-ski-lines` / `--no-ski-panorama` | `--ski-trajectory` の一部（軌跡と点・板の線・パノラマ）を止める |
+
+`--stabilize` と `--ski-trajectory` は動画を2回読む（解析してから描画する）。`--ski-trajectory` は初回に `yolo26x-seg.pt` を取得し、対象人物が検出されたフレームごとにセグメンテーションを実行する。
 
 同じ滑走者のフレームで複数の姿勢推定モデルを比較する場合は、
 [姿勢推定モデルの比較](docs/pose_comparison.md)を参照。

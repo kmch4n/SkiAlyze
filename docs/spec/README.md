@@ -19,6 +19,7 @@ These English documents are the authoritative **description of the current syste
 | [zoom-and-rendering.md](zoom-and-rendering.md) | Zoom state machine, transforms, overlays and UI rendering |
 | [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center contract and implementation evidence (merged in PR #44) |
 | [mobile-video-implementation-plan.md](mobile-video-implementation-plan.md) | Ordered tests, implementation record and remaining acceptance work |
+| [ski-trajectory.md](ski-trajectory.md) | Per-ski trails, lines, camera-motion segments and panoramas (`--ski-trajectory`) |
 | [model-comparison.md](model-comparison.md) | Comparison CLI, sampling, artifact/JSON schema, interpretation |
 | [output-and-failure-semantics.md](output-and-failure-semantics.md) | Paths, generated artifacts, error paths and resource handling |
 | [verification-matrix.md](verification-matrix.md) | Requirement identifiers, implementation owners, evidence and gaps |

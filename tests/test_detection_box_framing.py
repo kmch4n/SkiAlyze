@@ -106,7 +106,7 @@ class PipelineFramingTest(unittest.TestCase):
             framed.append(bbox)
             return real_next(renderer, bbox, center)
 
-        def draw(frame, target_bbox, entry, transform, width, height):
+        def draw(frame, target_bbox, entry, transform, width, height, *rest):
             if entry is not None:
                 x, y, w, h = entry["detection_bbox"]
                 left, top = transform.map_point(x, y)
@@ -114,7 +114,7 @@ class PipelineFramingTest(unittest.TestCase):
                 drawn_inside.append(left >= 0 and top >= 0
                                     and right <= transform.output_width
                                     and bottom <= transform.output_height)
-            return real_draw(frame, target_bbox, entry, transform, width, height)
+            return real_draw(frame, target_bbox, entry, transform, width, height, *rest)
 
         backend = FakeBackend(estimate=lambda _f, bbox: coco_pose(bbox, {"score": 50}))
         with self.harness.video(

@@ -87,6 +87,13 @@ python run.py --fast
 # Main-target selection for zoom (default: longest)
 python run.py --target-mode largest
 
+# Zoom amount for one run (overrides the .env zoom settings)
+python run.py --video-format portrait --zoom-ratio 0.2 --zoom-max-scale 8
+
+# Two-pass extras: smoothed chest-centred framing and per-ski trails
+# (docs/spec/zoom-and-rendering.md §9, docs/spec/ski-trajectory.md)
+python run.py --ski-trajectory --video-format portrait --stabilize --no-box
+
 # Switch pose engine for a single run (overrides SKISENSE_POSE_BACKEND)
 python run.py --pose-backend sam3d
 python run.py --pose-backend yolo11 skier.jpg --image
@@ -128,6 +135,9 @@ Runtime; see `docs/pose_comparison.md`.
 - Model comparison: `src/skisense/pose_comparison.py`,
   `src/skisense/compare_rtmw3d.py`
 - Zoom / centering: `src/skisense/zoom_tracker.py`
+- Two-pass runs (`--stabilize`, `--ski-trajectory`): `src/skisense/two_pass.py`,
+  `stabilized_framing.py`, `camera_motion.py`, `trajectory_smoothing.py`,
+  `ski_tracking.py`, `ski_lines.py`
 - Environment config: `src/skisense/config.py`, `.env.example`
 - Tests: `tests/`
 - Input / output / weights: `input/`, `output/`, `models/` (git-ignored)
@@ -292,6 +302,8 @@ added when the directory exists, so runs never share one):
 - `best_shot.jpg`: highest-scoring frame (only saved when a score is positive)
 - `video<ext>`: copy of the input video with its lower-cased source extension
   (`video.mp4` for an `.mp4` source)
+- With `--ski-trajectory`: `ski_trajectory.json` and
+  `ski_panorama_segNN.jpg` (`docs/spec/ski-trajectory.md` §6)
 
 Image mode writes `image_pose.jpg` and `image<ext>` (for example `image.png`)
 to the same layout. `compare.py` writes to
