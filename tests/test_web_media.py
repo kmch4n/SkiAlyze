@@ -18,7 +18,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from src.skisense.media import ALPHA_LIMITS, MediaRejected
+from src.skisense.media import ALPHA_LIMITS, MediaRejected, MediaToolsUnavailable
 from src.skisense.media.decode import (
     _DecodeSession,
     DECODE_POLICY_VERSION,
@@ -39,6 +39,7 @@ from src.skisense.media.frame_map import (
 )
 from src.skisense.media.probe import (
     FfmpegTools, classify_probe, copy_source_stream, probe_asset, resolve_tools,
+    run_ffprobe,
 )
 from tests.fixtures.web_media import generator
 
@@ -286,6 +287,72 @@ class ProbeEligibilityTest(unittest.TestCase):
             self.assertFalse(empty.exists())
 
 
+def _cp932_host_run(stdout, returncode=0):
+    """Return a ``subprocess.run`` stand-in for a Japanese Windows host.
+
+    Text mode without an explicit encoding decodes with cp932 there, the
+    locale encoding, and raises on bytes that are not cp932; bytes mode and
+    an explicit encoding behave as on any host.
+    """
+    def fake_run(args, **kwargs):
+        output = stdout
+        if kwargs.get("text") or kwargs.get("universal_newlines") or kwargs.get("encoding"):
+            output = stdout.decode(
+                kwargs.get("encoding") or "cp932", kwargs.get("errors") or "strict"
+            )
+        return subprocess.CompletedProcess(args, returncode, output, output[:0])
+    return fake_run
+
+
+class ProbeOutputDecodingTest(unittest.TestCase):
+    """MEDIA-01: ffprobe and FFmpeg output is UTF-8, not the locale (#62)."""
+
+    TITLE = "スキー滑走テスト"
+
+    def setUp(self):
+        self.tools = FfmpegTools("ffmpeg", "ffprobe", "version", "build")
+        self.path = Path(tempfile.gettempdir()).resolve() / "滑走.mp4"
+
+    def test_non_ascii_probe_output_is_read_as_utf8(self):
+        document = {"format": {"filename": str(self.path),
+                               "tags": {"title": self.TITLE}}}
+        payload = json.dumps(document, ensure_ascii=False).encode("utf-8")
+        with self.assertRaises(UnicodeDecodeError):
+            payload.decode("cp932")  # the emulated locale cannot read it
+        with patch("src.skisense.media.probe.subprocess.run",
+                   side_effect=_cp932_host_run(payload)):
+            self.assertEqual(run_ffprobe(self.path, self.tools), document)
+
+    def test_undecodable_or_non_object_output_is_corrupt_media(self):
+        for payload in (b'{"format": {"filename": "\xff\xfe"}}', b"not json",
+                        b"", b"[]"):
+            with self.subTest(payload=payload), patch(
+                "src.skisense.media.probe.subprocess.run",
+                side_effect=_cp932_host_run(payload),
+            ):
+                error = assert_rejected(
+                    self, "CORRUPT_MEDIA", run_ffprobe, self.path, self.tools,
+                )
+                self.assertNotIn(str(self.path), error.message)
+                self.assertNotIn(str(self.path.parent), str(error))
+
+    def test_version_report_is_read_as_utf8(self):
+        report = (
+            "ffmpeg version 8.0-テスト\n"
+            "configuration: --prefix=/opt/ビルド\n"
+        ).encode("utf-8")
+        with patch("src.skisense.media.probe.subprocess.run",
+                   side_effect=_cp932_host_run(report)):
+            tools = resolve_tools("ffmpeg", "ffprobe")
+        self.assertEqual(tools.version, "ffmpeg version 8.0-テスト")
+        self.assertEqual(tools.build_config, "configuration: --prefix=/opt/ビルド")
+
+        with patch("src.skisense.media.probe.subprocess.run",
+                   side_effect=_cp932_host_run(b"ffmpeg version \xff\n")):
+            with self.assertRaises(MediaToolsUnavailable):
+                resolve_tools("ffmpeg", "ffprobe")
+
+
 class ProbeDurationAndLimitsTest(unittest.TestCase):
     """MEDIA-02: the probed duration and every exact limit boundary."""
 
@@ -452,15 +519,8 @@ class DecodePolicyTest(unittest.TestCase):
                 return -9 if self.killed else 0
 
         process = FakeProcess()
-        legacy_json = json.dumps({
-            "frames": [{"best_effort_timestamp": i}
-                       for i in range(ALPHA_LIMITS.max_frames + 1)]
-        })
         with patch("src.skisense.media.decode.subprocess.Popen",
-                   return_value=process), patch(
-                       "src.skisense.media.decode.subprocess.run",
-                       return_value=subprocess.CompletedProcess([], 0, legacy_json, ""),
-                   ):
+                   return_value=process):
             assert_rejected(
                 self, "LIMIT_EXCEEDED", source_frame_pts,
                 Path("unused.mp4"), FfmpegTools("ffmpeg", "ffprobe", "v", "b"),
@@ -509,6 +569,129 @@ class DecodePolicyTest(unittest.TestCase):
                         Path(directory) / "prep", limits,
                     )
                 self.assertTrue(process.killed)
+
+
+INT64_MAX = 2 ** 63 - 1
+INT64_MIN = -(2 ** 63)
+
+
+class _LineProcess:
+    """ffprobe stand-in that streams fixed CSV lines and exits cleanly."""
+
+    def __init__(self, lines):
+        self.stdout = io.StringIO("".join(f"{line}\n" for line in lines))
+        self.killed = False
+
+    def poll(self):
+        return None if not self.killed else -9
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self):
+        return -9 if self.killed else 0
+
+
+class _ScriptedSession:
+    """``_DecodeSession`` stand-in yielding blank frames and fixed showinfo PTS."""
+
+    frames_to_yield = 0
+    showinfo_pts = []
+
+    def __init__(self, source, tools, size):
+        self._size = size
+
+    def frames(self):
+        for _ in range(self.frames_to_yield):
+            yield np.zeros((self._size.height, self._size.width, 3), dtype=np.uint8)
+
+    def finish(self):
+        return list(self.showinfo_pts)
+
+    def abort(self):
+        pass
+
+
+class DecodeRobustnessTest(unittest.TestCase):
+    """MEDIA-03: int64 overflow and staging cleanup after a rejection (#66)."""
+
+    def test_timeline_rejects_source_pts_outside_int64(self):
+        self.assertEqual(
+            validate_timeline([INT64_MAX - 1, INT64_MAX], Fraction(1, 60),
+                              1_000_000, ALPHA_LIMITS),
+            [0, 16666],
+        )
+        for pts in ([INT64_MAX, INT64_MAX + 1], [INT64_MIN - 1, INT64_MIN]):
+            with self.subTest(pts=pts):
+                assert_rejected(
+                    self, "CORRUPT_MEDIA", validate_timeline,
+                    pts, Fraction(1, 60), 10 ** 30, ALPHA_LIMITS,
+                )
+
+    def test_timeline_rejects_timestamp_us_outside_int64(self):
+        # Both PTS fit in int64, but 2**62 seconds is far beyond int64 us.
+        assert_rejected(
+            self, "CORRUPT_MEDIA", validate_timeline,
+            [0, 2 ** 62], Fraction(1, 1), 10 ** 30, ALPHA_LIMITS,
+        )
+
+    def test_frame_inspection_rejects_pts_outside_int64(self):
+        tools = FfmpegTools("ffmpeg", "ffprobe", "v", "b")
+        accepted = _LineProcess([str(INT64_MIN), str(INT64_MAX)])
+        with patch("src.skisense.media.decode.subprocess.Popen",
+                   return_value=accepted):
+            self.assertEqual(
+                source_frame_pts(Path("unused.mp4"), tools), [INT64_MIN, INT64_MAX]
+            )
+        for value in (INT64_MAX + 1, INT64_MIN - 1, 9_999_999_999_999_999_999):
+            with self.subTest(value=value):
+                process = _LineProcess(["0", str(value)])
+                with patch("src.skisense.media.decode.subprocess.Popen",
+                           return_value=process):
+                    assert_rejected(
+                        self, "CORRUPT_MEDIA", source_frame_pts,
+                        Path("unused.mp4"), tools,
+                    )
+
+    def _prepare(self, out_dir, *, frames, showinfo):
+        probe = classify(probe_json([video_stream(width=64, height=48)]))
+        session = type("Session", (_ScriptedSession,), {
+            "frames_to_yield": frames, "showinfo_pts": showinfo,
+        })
+        with patch("src.skisense.media.decode.source_frame_pts",
+                   return_value=[0, 512]), patch(
+                       "src.skisense.media.decode._DecodeSession", session):
+            return decode_preparation(
+                Path("unused.mp4"), probe,
+                FfmpegTools("ffmpeg", "ffprobe", "v", "b"), out_dir,
+            )
+
+    def test_rejection_leaves_an_existing_staging_directory_empty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out_dir = Path(directory) / "prep"
+            out_dir.mkdir()
+            for frames, showinfo in ((2, [0]), (1, [0, 512]), (2, [0, 999])):
+                with self.subTest(frames=frames, showinfo=showinfo):
+                    assert_rejected(
+                        self, "CORRUPT_MEDIA", self._prepare, out_dir,
+                        frames=frames, showinfo=showinfo,
+                    )
+                    self.assertTrue(out_dir.is_dir())
+                    self.assertEqual(list(out_dir.iterdir()), [])
+
+            # The emptied directory is reusable; before #66 a leftover
+            # frames/ made this retry raise FileExistsError.
+            prepared = self._prepare(out_dir, frames=2, showinfo=[0, 512])
+            self.assertEqual(prepared.frame_count, 2)
+
+    def test_rejection_removes_staging_directories_it_created(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out_dir = Path(directory) / "staging" / "prep"
+            assert_rejected(
+                self, "CORRUPT_MEDIA", self._prepare, out_dir,
+                frames=2, showinfo=[0],
+            )
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
 
 class FrameMapTest(unittest.TestCase):
@@ -672,6 +855,22 @@ class FrameMapTest(unittest.TestCase):
                 assert_rejected(
                     self, "CORRUPT_MEDIA", validate_frame_map,
                     [row], self.directory, expected_count=1,
+                )
+
+    def test_validation_rejects_values_outside_int64(self):
+        # The last row keeps index, order and the zero first timestamp valid,
+        # so only the int64 bound can reject it.
+        for field, value in (
+            ("source_pts", 2 ** 63),
+            ("source_pts", -(2 ** 63) - 1),
+            ("timestamp_us", 2 ** 63),
+        ):
+            with self.subTest(field=field, value=value):
+                rows = list(self.rows)
+                rows[-1] = FrameMapRow(**{**rows[-1].__dict__, field: value})
+                assert_rejected(
+                    self, "CORRUPT_MEDIA", validate_frame_map,
+                    rows, self.directory, expected_count=3,
                 )
 
     def test_validation_requires_zero_first_timestamp(self):
@@ -891,6 +1090,35 @@ class FfmpegFixtureTest(unittest.TestCase):
         intervals = {b - a for a, b in zip(stamps, stamps[1:])}
         self.assertGreater(len(intervals), 1, "fixture should be variable rate")
 
+    def test_nonzero_start_time_decodes_from_zero(self):
+        # -output_ts_offset 5 moves the first video PTS to 5 s; with AAC the
+        # audio starts about 23 ms earlier, so the file start differs again.
+        expected = [int(Fraction(index, 30) * 1_000_000) for index in range(6)]
+        for name in ("start_offset", "start_offset_audio"):
+            with self.subTest(fixture=name):
+                probe, prepared, out_dir = self.prepare(name)
+                self.assertEqual(probe.has_audio, name == "start_offset_audio")
+                first = prepared.rows[0]
+                self.assertEqual(
+                    Fraction(first.source_pts * first.time_base_num,
+                             first.time_base_den),
+                    5,
+                )
+                self.assertEqual(prepared.frame_count, 6)
+                self.assertEqual([row.timestamp_us for row in prepared.rows], expected)
+                for row in prepared.rows:
+                    image = cv2.imread(str(out_dir / row.jpeg_relpath))
+                    self.assertEqual(generator.index_from_marker(image), row.frame_index)
+
+    def test_non_ascii_title_and_file_name_probe_and_decode(self):
+        source = self.fixtures["non_ascii"]
+        self.assertEqual(source.name, "滑走.mp4")
+        document = run_ffprobe(source, self.tools)
+        self.assertEqual(document["format"]["tags"]["title"], "スキー滑走テスト")
+        self.assertEqual(Path(document["format"]["filename"]).name, "滑走.mp4")
+        _probe, prepared, _dir = self.prepare("non_ascii")
+        self.assertEqual(prepared.frame_count, 6)
+
     def test_audio_variants(self):
         probe = probe_asset(self.fixtures["aac_audio"], self.tools)
         self.assertTrue(probe.has_audio)
@@ -943,8 +1171,8 @@ class FfmpegFixtureTest(unittest.TestCase):
                         self, "CORRUPT_MEDIA", decode_preparation,
                         source, probe, self.tools, out_dir,
                     )
-                self.assertFalse(list(out_dir.rglob("*.jpg")))
-                self.assertFalse((out_dir / FRAME_MAP_FILENAME).exists())
+                # The preparation created out_dir, so nothing of it remains.
+                self.assertFalse(out_dir.exists())
 
     def test_partial_jpeg_write_is_removed_after_io_failure(self):
         source = self.fixtures["cfr30"]
@@ -962,7 +1190,7 @@ class FfmpegFixtureTest(unittest.TestCase):
                           side_effect=partial_write):
             with self.assertRaises(OSError):
                 decode_preparation(source, probe, self.tools, out_dir)
-        self.assertFalse(list(out_dir.rglob("*.jpg")))
+        self.assertFalse(out_dir.exists())
 
     def test_preparation_never_overwrites_a_nonempty_directory(self):
         source = self.fixtures["cfr30"]

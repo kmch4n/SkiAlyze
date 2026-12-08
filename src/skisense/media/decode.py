@@ -30,6 +30,8 @@ from . import (
 from .frame_map import (
     FRAME_MAP_FILENAME,
     FRAMES_DIRNAME,
+    INT64_MAX,
+    INT64_MIN,
     FrameMapRow,
     jpeg_relpath,
     validate_frame_map,
@@ -81,6 +83,11 @@ class PreparationResult:
     rows: List[FrameMapRow]
     frame_map_relpath: str
     frame_map_sha256: str
+
+
+def _fits_int64(value: int) -> bool:
+    """Return True when ``value`` is a signed 64-bit integer (#66)."""
+    return INT64_MIN <= value <= INT64_MAX
 
 
 def _even_floor(value: Fraction) -> int:
@@ -155,6 +162,10 @@ def validate_timeline(
             LIMIT_EXCEEDED,
             f"The clip has more than {limits.max_frames} frames.",
         )
+    if any(not _fits_int64(pts) for pts in pts_list):
+        raise MediaRejected(
+            CORRUPT_MEDIA, "A presentation timestamp overflows 64 bits."
+        )
 
     for previous, current in zip(pts_list, pts_list[1:]):
         if current <= previous:
@@ -169,6 +180,10 @@ def validate_timeline(
             )
 
     timestamps = relative_timestamps_us(pts_list, time_base)
+    if any(not _fits_int64(stamp) for stamp in timestamps):
+        raise MediaRejected(
+            CORRUPT_MEDIA, "A relative timestamp overflows 64 bits."
+        )
     for previous, current in zip(timestamps, timestamps[1:]):
         if current <= previous:
             raise MediaRejected(
@@ -207,7 +222,12 @@ def source_frame_pts(
                     CORRUPT_MEDIA,
                     "A frame does not declare a valid presentation timestamp.",
                 )
-            timestamps.append(int(value))
+            pts = int(value)
+            if not _fits_int64(pts):
+                raise MediaRejected(
+                    CORRUPT_MEDIA, "A presentation timestamp overflows 64 bits."
+                )
+            timestamps.append(pts)
             if len(timestamps) > limits.max_frames:
                 raise MediaRejected(
                     LIMIT_EXCEEDED,
@@ -249,6 +269,11 @@ class _DecodeSession:
     ``showinfo`` writes to stderr while pixels stream on stdout, so stderr is
     drained on its own thread; reading both from one thread deadlocks once a
     pipe buffer fills.
+
+    ``-copyts`` keeps the input timestamps. Without it FFmpeg subtracts the
+    file's start time, so ``showinfo`` would report rebased PTS that never
+    match ffprobe's ``best_effort_timestamp`` for a clip that does not start
+    at zero (#61).
     """
 
     def __init__(self, source: Path, tools: FfmpegTools, size: CanonicalSize) -> None:
@@ -258,7 +283,7 @@ class _DecodeSession:
         self._process = subprocess.Popen(
             [
                 tools.ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin",
-                "-i", str(source),
+                "-copyts", "-i", str(source),
                 "-vf", f"{size.scale_filter},showinfo",
                 "-fps_mode", "passthrough", "-an", "-sn", "-dn",
                 "-f", "rawvideo", "-pix_fmt", "bgr24", "-",
@@ -340,7 +365,17 @@ def decode_preparation(
     check_pixel_budget(len(pts_list), probe.width, probe.height, limits)
 
     size = canonical_size(probe.width, probe.height)
-    (directory / FRAMES_DIRNAME).mkdir(parents=True, exist_ok=True)
+    frames_dir = directory / FRAMES_DIRNAME
+    # Directories this call creates, deepest first, so a rejection can
+    # remove them again and leave the staging area as it found it (#66).
+    created_dirs: List[Path] = []
+    candidate = frames_dir
+    while not candidate.exists():
+        created_dirs.append(candidate)
+        if candidate.parent == candidate:
+            break
+        candidate = candidate.parent
+    frames_dir.mkdir(parents=True, exist_ok=True)
 
     rows: List[FrameMapRow] = []
     written_paths: List[Path] = []
@@ -349,6 +384,15 @@ def decode_preparation(
         for path in written_paths:
             path.unlink(missing_ok=True)
         (directory / FRAME_MAP_FILENAME).unlink(missing_ok=True)
+        for created in created_dirs:
+            try:
+                created.rmdir()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                # Not empty, so no parent is empty either; the original
+                # error stays the one that propagates.
+                break
 
     session = _DecodeSession(source_path, tools, size)
     try:

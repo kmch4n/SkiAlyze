@@ -21,6 +21,10 @@ from . import CORRUPT_MEDIA, MediaRejected
 FRAME_MAP_FILENAME = "frame-map.jsonl"
 FRAMES_DIRNAME = "frames"
 
+#: Signed 64-bit bounds; JSON and SQLite consumers cannot hold wider PTS (#66).
+INT64_MIN = -(2 ** 63)
+INT64_MAX = 2 ** 63 - 1
+
 #: Field order of the OpenAPI FrameMapRow schema.
 FIELD_ORDER = (
     "frame_index", "source_pts", "time_base_num", "time_base_den",
@@ -41,7 +45,7 @@ def _validate_row_schema(row: "FrameMapRow") -> None:
         raise MediaRejected(CORRUPT_MEDIA, "A frame map row does not match the schema.")
     for name in (*_INTEGER_MINIMUMS, "source_pts"):
         value = getattr(row, name)
-        if type(value) is not int or (
+        if type(value) is not int or not INT64_MIN <= value <= INT64_MAX or (
             name in _INTEGER_MINIMUMS and value < _INTEGER_MINIMUMS[name]
         ):
             raise MediaRejected(CORRUPT_MEDIA, "A frame map row does not match the schema.")
@@ -207,5 +211,6 @@ def validate_frame_map(
 
 __all__ = [
     "FIELD_ORDER", "FRAMES_DIRNAME", "FRAME_MAP_FILENAME", "FrameMapRow",
-    "jpeg_relpath", "read_frame_map", "validate_frame_map", "write_frame_map",
+    "INT64_MAX", "INT64_MIN", "jpeg_relpath", "read_frame_map",
+    "validate_frame_map", "write_frame_map",
 ]

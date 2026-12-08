@@ -49,7 +49,7 @@ def ffmpeg_available() -> bool:
 def _run(args: Sequence[str]) -> None:
     result = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {' '.join(args)}\n{result.stderr}")
@@ -216,6 +216,32 @@ def make_with_audio(path: Path, source: Path, *, codec: str = "aac") -> Path:
     return path
 
 
+def make_start_offset(path: Path, *, offset: str = "5") -> Path:
+    """CFR 30 clip whose first video PTS is ``offset`` seconds, not zero."""
+    return encode_numbered(path, output_args=("-output_ts_offset", offset))
+
+
+def make_start_offset_with_audio(path: Path, source: Path, *,
+                                 offset: str = "5") -> Path:
+    """Shift ``source`` plus silent AAC by ``offset`` seconds.
+
+    AAC priming makes the audio start about 23 ms before the video, so the
+    file start time differs from the video stream's start time.
+    """
+    _run(["-i", str(source), "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+          "-shortest", "-c:v", "copy", "-c:a", "aac",
+          "-output_ts_offset", offset, str(path)])
+    return path
+
+
+def make_non_ascii_title(path: Path, source: Path, *,
+                         title: str = "スキー滑走テスト") -> Path:
+    """Remux ``source`` with a non-ASCII title; ``path`` may be non-ASCII too."""
+    _run(["-i", str(source), "-c", "copy", "-metadata", f"title={title}",
+          str(path)])
+    return path
+
+
 def make_two_audio_streams(path: Path, source: Path) -> Path:
     """Mux one video and two separate AAC streams."""
     _run(["-i", str(source), "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
@@ -260,6 +286,11 @@ def build_all(directory: Path) -> dict:
         "two_audio": make_two_audio_streams(directory / "twoaudio.mp4", baseline),
         "aac_audio": make_with_audio(directory / "aac.mp4", baseline),
         "mp3_audio": make_with_audio(directory / "mp3.mp4", baseline, codec="libmp3lame"),
+        "start_offset": make_start_offset(directory / "start-offset.mp4"),
+        "start_offset_audio": make_start_offset_with_audio(
+            directory / "start-offset-aac.mp4", baseline
+        ),
+        "non_ascii": make_non_ascii_title(directory / "滑走.mp4", baseline),
         "truncated": make_truncated(directory / "truncated.mp4", baseline),
         "matroska": make_non_mp4(directory / "clip.mkv", baseline),
     }
@@ -269,8 +300,9 @@ def build_all(directory: Path) -> dict:
 __all__ = [
     "MARKER_BASE", "MARKER_SIZE", "MARKER_STEP", "build_all", "encode_numbered",
     "ffmpeg_available", "index_from_marker", "make_cfr", "make_duplicate_pts",
-    "make_long_audio", "make_long_gop",
-    "make_non_mp4", "make_rotated", "make_too_fast", "make_truncated",
+    "make_long_audio", "make_long_gop", "make_non_ascii_title",
+    "make_non_mp4", "make_rotated", "make_start_offset",
+    "make_start_offset_with_audio", "make_too_fast", "make_truncated",
     "make_two_audio_streams", "make_two_video_streams", "make_vfr",
     "make_wide_gamut", "make_with_audio",
     "marker_value", "numbered_frame",

@@ -33,6 +33,9 @@ All encodes read `rawvideo bgr24` on stdin and write `libx264 -pix_fmt yuv420p`.
 | `aac_audio` | accepted with audio | `ffmpeg -i in.mp4 -f lavfi -i anullsrc=r=44100:cl=stereo -shortest -c:v copy -c:a aac out.mp4` |
 | `long_audio` | accepted; audio duration is longer than the 6-frame video and controls the probed duration | `ffmpeg -i in.mp4 -f lavfi -t 1 -i anullsrc=r=44100:cl=stereo -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac out.mp4` |
 | `long_gop` | accepted; all 13 numbered frames form one GOP and the final frame must survive decode | rawvideo encode with `-g 30 -keyint_min 30 -sc_threshold 0` before `-c:v libx264` |
+| `start_offset` | accepted; first video PTS is 5 s, `timestamp_us` still starts at 0 ([#61](https://github.com/kmch4n/SkiSense/issues/61)) | rawvideo encode with `-output_ts_offset 5` before `-c:v libx264` |
+| `start_offset_audio` | accepted; video starts at 5 s and AAC about 23 ms earlier, so the file start differs from the video start | `ffmpeg -i in.mp4 -f lavfi -i anullsrc=r=44100:cl=stereo -shortest -c:v copy -c:a aac -output_ts_offset 5 out.mp4` |
+| `non_ascii` | accepted; file `滑走.mp4` with a non-ASCII title probes on a cp932 Windows host ([#62](https://github.com/kmch4n/SkiSense/issues/62)) | `ffmpeg -i in.mp4 -c copy -metadata title=スキー滑走テスト 滑走.mp4` |
 | `too_fast` | `CORRUPT_MEDIA`: interval shorter than 1/60 s | same as CFR with `-r 120` |
 | `duplicate_pts` | `CORRUPT_MEDIA`: repeated presentation timestamps | concat list with a `duration 0` entry and `-fps_mode passthrough` |
 | `rotated` | `UNSUPPORTED_MEDIA`: nonzero display matrix | `ffmpeg -display_rotation 90 -i in.mp4 -c copy out.mp4` |
