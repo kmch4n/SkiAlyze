@@ -78,7 +78,9 @@ Video output defaults to the decoded source dimensions. The opt-in `--video-form
 | `src/skisense/target_selection.py` | Usable-track rule and the sticky `largest` selector, independent of zoom |
 | `src/skisense/video_render.py` | Per-frame source-to-output transform for zoomed, portrait and centered video: per-axis fit, missing-target hold and reset |
 | `src/skisense/zoom_tracker.py` | Legacy area-only zoom tracker kept for compatibility; not used by `process_video` since #23 |
-| `src/skisense/video_render.py` | Portrait/centered source-to-output transform used by the opt-in render path |
+| `src/skisense/output_paths.py` | Unique run directories and source-copy naming ([output-and-failure-semantics.md §1.1](output-and-failure-semantics.md)) |
+| `src/skisense/image_io.py` | In-memory image encode/decode with Python file I/O, so non-ASCII paths work on Windows (OUT-04) |
+| `src/skisense/media/` | Web alpha media layer: input probe, presentation-order decode and frame map (MEDIA-01 to MEDIA-05); not used by `run.py` |
 | `src/skisense/preprocessing.py` | Optional ROI CLAHE |
 | `src/skisense/_logging.py` | Log/warning suppression and file-descriptor stderr redirection |
 | `src/skisense/pose_comparison.py` | Sample selection, model loop, comparison JPEG/HTML/JSON |

@@ -9,7 +9,8 @@ Options:
     --fast     Enable fast full-frame pose mode (video only; single-person
                whole-image mode under sam3d, Issue #16)
     --target-mode {longest,largest}
-               Select the zoom target strategy (video only)
+               Select the main-target strategy, independent of zoom
+               (video only)
     --pose-backend {yolo26,sam3d,yolo11}
                Select the pose engine, overriding SKISENSE_POSE_BACKEND.
                "yolo26" is the 2D default; "sam3d" adds 3D and ankle angles;
@@ -65,7 +66,7 @@ if __name__ == "__main__":
         "--target-mode",
         choices=["longest", "largest"],
         default=None,
-        help="Zoom target selection strategy (video only)",
+        help="Main-target selection strategy, independent of zoom (video only)",
     )
     parser.add_argument(
         "--pose-backend",

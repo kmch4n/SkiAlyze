@@ -29,8 +29,11 @@ the best-scoring frame, and per-joint readouts are written to disk.
   competition, judging or certification score
   ([#19](https://github.com/kmch4n/SkiSense/issues/19),
   [pose-scoring spec](docs/spec/pose-scoring.md))
-- **Multi-person tracking** — Deep SORT keeps a stable ID across frames
-- **Auto zoom** — follows the selected skier; framing can shift near source edges
+- **Multi-person tracking** — Deep SORT keeps a stable ID across frames;
+  only the selected skier is drawn and scored, and another person's pose
+  never fills a frame where that skier is missing
+- **Auto zoom** — follows the selected skier and keeps their whole box in
+  view with a 5% margin, never zooming out below 1x
 - **Portrait and strict-center video** — optional 720×1280 output and selected-person centering with black padding at source edges
 - **Best-shot extraction** — saves the highest-scoring frame
 
@@ -84,9 +87,9 @@ To compare pose models on the same skier frames, see
 python compare.py video.mp4 --frames 30,90
 ```
 
-The comparison writes side-by-side images and `results.json` under
-`output/comparison_YYYYMMDD_HHMMSS/`. It does not change the active
-processing backend.
+The comparison writes an `index.html` overview, side-by-side images and
+`results.json` under `output/comparison_YYYYMMDD_HHMMSS/`. It does not
+change the active processing backend.
 
 > `sam3d` uses gated Hugging Face weights: request access to
 > `facebook/sam-3d-body-dinov3` and run `hf auth login` before its first
@@ -136,19 +139,28 @@ The standard video mode follows three steps (the fast mode differs, and
 `longest` target selection may first scan the whole video):
 
 1. **Detection & tracking** — YOLOv8x detects persons; Deep SORT can assign
-   persistent track IDs for target selection.
+   persistent track IDs for target selection. `longest` (default) follows
+   the track matched on the most frames among tracks tall enough to be the
+   filmed skier; `largest` keeps the current track and switches to the
+   largest visible person only after a short grace period.
 2. **Pose estimation** — the selected backend returns keypoints (3D + 2D
    for SAM 3D Body, 2D for YOLO11/YOLO26); `pose_analyzer` evaluates joint
-   angles.
+   angles. A frame where the selected skier has no pose of their own gets
+   no score: another person's pose is never substituted
+   ([video-processing spec §3.4](docs/spec/video-processing.md#34-target-to-pose-association)).
 3. **Rendering** — when enabled, zoom applies an immediate bbox-based
    dynamic crop that keeps the whole selected person in view with a 5%
    margin, never zooming out below 1x (the smoothing configuration is not
-   currently applied). The image, selected bbox and skeleton share one
-   source-to-output transform, then the information panel is overlaid. Zoom changes only the crop: the same
+   currently applied). While the target is missing, the last crop is held
+   for up to 29 frames and then resets to the full frame. The image,
+   selected bbox and skeleton share one source-to-output transform, then
+   the information panel is overlaid. Zoom changes only the crop: the same
    person is selected and drawn with zoom on or off ([#15](https://github.com/kmch4n/SkiSense/issues/15)).
 
-Key modules: `config.py`, `pose_topology.py`, `backends/`,
-`pose_analyzer.py`, `zoom_tracker.py`, `main.py`, `image_processor.py`.
+Key modules: `config.py`, `backends/`, `pose_topology.py`,
+`pose_analyzer.py`, `target_selection.py`, `video_render.py`, `main.py`,
+`image_processor.py`. The full ownership table is in the
+[system overview](docs/spec/system-overview.md#5-component-ownership).
 
 ## Planned local Web interface
 
