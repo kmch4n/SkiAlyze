@@ -1,6 +1,6 @@
 """Web alpha media probe, decode policy and frame map.
 
-Contracts: MEDIA-01, MEDIA-02, MEDIA-03, MEDIA-04
+Contracts: MEDIA-01, MEDIA-02, MEDIA-03, MEDIA-04, MEDIA-05
 """
 import hashlib
 import io
@@ -20,6 +20,7 @@ import numpy as np
 
 from src.skisense.media import ALPHA_LIMITS, MediaRejected, MediaToolsUnavailable
 from src.skisense.media.decode import (
+    _InactivityWatchdog,
     _DecodeSession,
     DECODE_POLICY_VERSION,
     canonical_size,
@@ -515,7 +516,7 @@ class DecodePolicyTest(unittest.TestCase):
             def kill(self):
                 self.killed = True
 
-            def wait(self):
+            def wait(self, timeout=None):
                 return -9 if self.killed else 0
 
         process = FakeProcess()
@@ -550,7 +551,7 @@ class DecodePolicyTest(unittest.TestCase):
             def kill(self):
                 self.killed = True
 
-            def wait(self):
+            def wait(self, timeout=None):
                 return -9 if self.killed else 0
 
         for limits in (
@@ -588,7 +589,7 @@ class _LineProcess:
     def kill(self):
         self.killed = True
 
-    def wait(self):
+    def wait(self, timeout=None):
         return -9 if self.killed else 0
 
 
@@ -598,7 +599,7 @@ class _ScriptedSession:
     frames_to_yield = 0
     showinfo_pts = []
 
-    def __init__(self, source, tools, size):
+    def __init__(self, source, tools, size, inactivity_timeout_s=None):
         self._size = size
 
     def frames(self):
@@ -938,6 +939,7 @@ class DecodeAbortTest(unittest.TestCase):
         ref.append(session)
         session._stderr_chunks = []
         session._process = _KillableProcess(stderr, killed)
+        session._watchdog = _InactivityWatchdog(session._process, 120, "decoder")
         errors = []
         session._reader = threading.Thread(
             target=lambda: errors.extend(_capture(session._drain)), daemon=True)

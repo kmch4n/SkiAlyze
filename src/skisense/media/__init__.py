@@ -17,6 +17,7 @@ from fractions import Fraction
 UNSUPPORTED_MEDIA = "UNSUPPORTED_MEDIA"
 CORRUPT_MEDIA = "CORRUPT_MEDIA"
 LIMIT_EXCEEDED = "LIMIT_EXCEEDED"
+MEDIA_TIMEOUT = "MEDIA_TIMEOUT"
 
 
 class MediaError(RuntimeError):
@@ -40,6 +41,16 @@ class MediaRejected(MediaError):
         self.message = message
 
 
+class MediaTimeout(MediaRejected):
+    """FFmpeg or ffprobe exceeded its elapsed or inactivity limit (#65).
+
+    Not a verdict on the file: a slow disk can expire a limit on a valid clip.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(MEDIA_TIMEOUT, message)
+
+
 @dataclass(frozen=True)
 class Limits:
     """Design bounds from WEB-ALPHA-02; not measured capacity claims."""
@@ -55,6 +66,13 @@ class Limits:
     max_total_pixels: int = 20_000_000_000
     min_free_bytes_to_start: int = 5 * 1024 ** 3
     min_free_bytes_to_continue: int = 2 * 1024 ** 3
+    #: Elapsed-time limit of the ``ffmpeg -version`` check, in seconds.
+    version_timeout_s: float = 30
+    #: Elapsed-time limit of the metadata probe, in seconds.
+    probe_timeout_s: float = 60
+    #: Longest wait for the next frame (or the exit after the last one) from
+    #: frame enumeration and the decode pass, in seconds.
+    stream_inactivity_timeout_s: float = 120
 
 
 ALPHA_LIMITS = Limits()
@@ -67,6 +85,8 @@ __all__ = [
     "Limits",
     "MediaError",
     "MediaRejected",
+    "MEDIA_TIMEOUT",
+    "MediaTimeout",
     "MediaToolsUnavailable",
     "UNSUPPORTED_MEDIA",
 ]
