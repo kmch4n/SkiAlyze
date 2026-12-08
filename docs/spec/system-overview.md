@@ -85,7 +85,7 @@ Video output defaults to the decoded source dimensions. The opt-in `--video-form
 | `src/skisense/compare_rtmw3d.py` | Optional RTMW3D projected 2D adapter; no score |
 | `tests/` | Backend selection, comparison, package imports, still images, target selection and coasting tracks, scoring, run outcomes, writer contract, portrait/centered rendering, docs links and contract traceability; `tests/fakes.py` is the shared capture/backend/pipeline harness, not a test module |
 | `.github/workflows/static-checks.yml` | PR/main Python compilation and Markdown relative-link checks |
-| `.github/workflows/unit-tests.yml` | PR/main full `unittest` suite on CPU with mocked models and no weights |
+| `.github/workflows/unit-tests.yml` | PR/main full `unittest` suite on CPU with mocked models and no weights, on Ubuntu and on Windows from a checkout path containing non-ASCII characters (TEST-03) |
 
 `src/skisense/__init__.py` exports `process_video`, `process_image`, `analyze_ski_pose` and `COLORS`, each resolved on first attribute access (PEP 562 `__getattr__`). Its `__version__` is `1.0.0` and is **not** a versioned scoring contract.
 

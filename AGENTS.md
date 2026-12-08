@@ -313,8 +313,9 @@ No source inspection, static CI job or mocked unit test proves skiing-form accur
 
 - Run `python -m unittest discover -s tests -v` after changing backend
   selection, comparison, config, or docs. CI runs the stdlib static
-  checks and the full suite on CPU (`.github/workflows/unit-tests.yml`,
-  mocked models, no weights). Tests must not need weights, a GPU or
+  checks and the full suite on CPU on Ubuntu and on Windows from a
+  non-ASCII checkout path (`.github/workflows/unit-tests.yml`, mocked
+  models, no weights; #76). Tests must not need weights, a GPU or
   network access; put orchestration fakes in `tests/fakes.py`
   (`PipelineHarness`). `ffmpeg` and `ffprobe` must be on `PATH`: the Web
   media fixture tests in `tests/test_web_media.py` fail without them
