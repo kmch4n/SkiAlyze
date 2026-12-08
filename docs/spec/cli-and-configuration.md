@@ -102,7 +102,7 @@ Values and ranges below are the **current code** defaults, not recommended tunin
 | `SKISENSE_DEVICE` | `auto` | `auto`, `mps`, `cuda`, `cpu` |
 | `SKISENSE_YOLO_CONFIDENCE` | `0.3` | Float [0,1]; separate YOLOv8x person-detection confidence |
 | `SKISENSE_DEEPSORT_MAX_AGE` | `30` | Integer >=1; tracker age in frames |
-| `SKISENSE_DEEPSORT_N_INIT` | `1` | Integer >=1; frames required for confirmed track |
+| `SKISENSE_DEEPSORT_N_INIT` | `1` | Integer >=1; a new track is confirmed on its `max(2, n_init)`-th consecutive matched frame, so `1` and `2` behave the same ([video-processing §2](video-processing.md#2-yolov8x-person-detection), [#69](https://github.com/kmch4n/SkiSense/issues/69)) |
 | `SKISENSE_TARGET_SELECTION_MODE` | `longest` | `longest`, `largest`; overridden by video CLI |
 | `SKISENSE_TARGET_COAST_FRAMES` | `5` | Integer >=0; frames a lost (coasting) Deep SORT track stays usable for sticky `largest` and the `longest` plan; `0` means matched frames only ([video-processing §3.2](video-processing.md#32-usable-tracks-and-coasting-grace), [#37](https://github.com/kmch4n/SkiSense/issues/37)) |
 | `SKISENSE_LONGEST_MIN_HEIGHT_RATIO` | `0.05` | Float [0,1]; a `longest` candidate's median matched bbox height must reach this fraction of the frame height; `0` disables the filter ([video-processing §3.0](video-processing.md#30-eligibility-and-ranking), [#36](https://github.com/kmch4n/SkiSense/issues/36)) |

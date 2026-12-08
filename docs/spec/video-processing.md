@@ -24,6 +24,8 @@
 
 Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet embedding, configured `max_age`/`n_init` and CUDA embedding only on CUDA. It returns tracks with stable IDs *subject to the tracker model's behavior*, not guaranteed person identity.
 
+**Track confirmation timing (observed and accepted documentation, [#69](https://github.com/kmch4n/SkiSense/issues/69)).** The installed `deep_sort_realtime` creates a track as *tentative* with one hit and checks confirmation only on a later matched update. With `n_init >= 1`, a track becomes confirmed on its **`max(2, n_init)`-th consecutive matched frame**, so `n_init=1` and `n_init=2` behave the same. Consequences: normal-mode target selection (sticky `largest` and the `longest` pre-scan) never uses a person's first visible frame, and a one-frame normal-mode video has no confirmed track, hence no analysis and no best shot. This issue documents the existing behavior; making the first matched frame eligible would change target selection, analyzed frames and best shots and needs a separate behavior-change issue with its own acceptance criteria.
+
 ## 3. Longest-track pre-scan
 
 `build_longest_track_plan` reopens the entire video with a **separate** capture and fresh tracker, processes every readable frame, records each confirmed track's bbox (clipped to the frame) by **one-based frame number** on the frames where the track is **usable** (§3.2), and gathers per track:
