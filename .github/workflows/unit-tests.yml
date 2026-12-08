@@ -40,3 +40,42 @@ jobs:
           SKISENSE_DEVICE: cpu
           TQDM_DISABLE: "1"
         run: python -m unittest discover -s tests -v
+
+  # Windows regression coverage (#76): the alpha and development run on
+  # Windows, and non-ASCII paths and locale decoding have needed fixes there.
+  unit-tests-windows:
+    name: Full unittest suite on Windows CPU (non-ASCII checkout path)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: スキー_é/SkiSense
+    steps:
+      - name: Checkout into a non-ASCII path
+        uses: actions/checkout@v4
+        with:
+          path: スキー_é/SkiSense
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: スキー_é/SkiSense/requirements.txt
+      - name: Assert the checkout path contains non-ASCII characters
+        run: python -c "import pathlib; p = str(pathlib.Path.cwd()); print(ascii(p)); assert not p.isascii(), ascii(p)"
+      - name: Install FFmpeg
+        run: choco install ffmpeg --no-progress -y
+      - name: Record the FFmpeg build used by the media fixture tests
+        run: |
+          ffmpeg -hide_banner -version | Select-Object -First 3
+          ffprobe -hide_banner -version | Select-Object -First 1
+      - name: Install CPU PyTorch
+        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Run unit tests
+        env:
+          SKISENSE_DEVICE: cpu
+          TQDM_DISABLE: "1"
+        run: python -m unittest discover -s tests -v
