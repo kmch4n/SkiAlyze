@@ -15,8 +15,11 @@ from .config import (
     CONFIG_WARNINGS, INPUT_DIR, OUTPUT_DIR, SAM3D_HF_REPO, YOLO_POSE_MODEL,
     YOLO26_POSE_MODEL,
 )
+from .errors import ComparisonInputError, MissingComparisonInputError, OutputError
 from .image_io import read_image, write_image
 from .output_paths import create_run_output_dir
+
+AVAILABLE_MODELS = ("sam3d", "yolo11", "yolo26", "rtmw3d")
 
 
 def frame_indices(total_frames: int, count: int) -> list[int]:
@@ -107,12 +110,12 @@ def _load_samples(input_path: Path, indices: list[int]):
     if input_path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
         frame = read_image(input_path)
         if frame is None:
-            raise ValueError(f"Could not read image: {input_path}")
+            raise ComparisonInputError(f"Could not read image: {input_path}")
         return [(0, frame)]
 
     cap = cv2.VideoCapture(str(input_path))
     if not cap.isOpened():
-        raise ValueError(f"Could not open video: {input_path}")
+        raise ComparisonInputError(f"Could not open video: {input_path}")
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     if not indices:
         indices = frame_indices(total, 3)
@@ -120,12 +123,12 @@ def _load_samples(input_path: Path, indices: list[int]):
     for index in indices:
         if index < 0 or index >= total:
             cap.release()
-            raise ValueError(f"Frame {index} is outside 0..{total - 1}")
+            raise ComparisonInputError(f"Frame {index} is outside 0..{total - 1}")
         cap.set(cv2.CAP_PROP_POS_FRAMES, index)
         ok, frame = cap.read()
         if not ok:
             cap.release()
-            raise ValueError(f"Could not read frame {index}")
+            raise ComparisonInputError(f"Could not read frame {index}")
         samples.append((index, frame))
     cap.release()
     return samples
@@ -173,6 +176,14 @@ def _contact_sheet(columns: list[tuple[str, np.ndarray]], bbox) -> np.ndarray:
     return np.hstack(tiles)
 
 
+def _write_text(path: Path, text: str) -> None:
+    """Write a comparison output file; a failure is an ``OutputError`` (#73)."""
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise OutputError(f"Could not write {path.name}: {exc}") from exc
+
+
 def compare(
     input_file: str,
     models: list[str],
@@ -183,18 +194,18 @@ def compare(
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
         print(f"Warning: {warning}")
-    allowed = {"sam3d", "yolo11", "yolo26", "rtmw3d"}
+    allowed = set(AVAILABLE_MODELS)
     if not models or len(models) != len(set(models)) or set(models) - allowed:
         raise ValueError(f"Choose unique models from: {', '.join(sorted(allowed))}")
     input_path = Path(input_file)
     if not input_path.is_absolute():
         input_path = Path(INPUT_DIR) / input_path
     if not input_path.is_file():
-        raise FileNotFoundError(input_path)
+        raise MissingComparisonInputError(f"Input file not found: {input_path}")
     indices = _dedupe_indices(indices or [])
     samples = _load_samples(input_path, indices)
     if not samples:
-        raise ValueError("No frames selected")
+        raise ComparisonInputError("No frames selected")
 
     from .main import load_yolo_model, resolve_device, run_yolo_detection
     from .config import DEVICE_PREFERENCE
@@ -212,12 +223,15 @@ def compare(
         selected.append((index, frame, bbox))
     del detector
     if not selected:
-        raise ValueError("No people detected in the selected frames")
+        raise ComparisonInputError("No people detected in the selected frames")
 
     # Created only now so an early failure leaves no empty directory (#72).
-    if output_dir is None:
-        output_dir = Path(create_run_output_dir(OUTPUT_DIR, "comparison_"))
-    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        if output_dir is None:
+            output_dir = Path(create_run_output_dir(OUTPUT_DIR, "comparison_"))
+        output_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise OutputError(f"Could not create the comparison directory: {exc}") from exc
 
     record: dict[str, Any] = {
         "input": input_path.name,
@@ -310,16 +324,15 @@ def compare(
                 f"Could not write {filename}"
             )
             print(f"Frame {index}: could not write {filename}")
-    (output_dir / "results.json").write_text(
-        json.dumps(record, indent=4, ensure_ascii=False, allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
+    _write_text(output_dir / "results.json",
+                json.dumps(record, indent=4, ensure_ascii=False, allow_nan=False) + "\n")
     import html
     items = "\n".join(
         f'<h2>Frame {index}</h2><img src="{html.escape(filename)}" alt="Pose comparison for frame {index}">'
         for index, filename in sheets
     )
-    (output_dir / "index.html").write_text(
+    _write_text(
+        output_dir / "index.html",
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>SkiSense pose comparison</title>'
@@ -327,6 +340,6 @@ def compare(
         'img{max-width:100%;height:auto}h2{margin-top:40px}</style>'
         f'<h1>SkiSense pose comparison</h1><p>{html.escape(input_path.name)} · '
         'The same target box is used for model association. Scores are omitted because '
-        'joint definitions differ.</p>' + items + '</html>\n', encoding="utf-8"
+        'joint definitions differ.</p>' + items + '</html>\n'
     )
     return output_dir
