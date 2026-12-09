@@ -1,10 +1,11 @@
 """The two information columns of portrait video (zoom-and-rendering.md §11, PNL-01).
 
-The left column holds the joint angles, the right one the shoulder tilt and
-the edge-angle indicators; no score is drawn. Each column is drawn with Pillow
-on its own pixels only: the frame region is blurred and tinted to a frosted
-ground, then the labels, values, status marks and shin glyphs are composited
-on top.
+The left column holds the joint angles, the shoulder tilt and the angulation;
+the right one the turn count, the edge-angle indicators, the inclination and
+the edge trace (edge-angle.md §3 to §5); no score is drawn. Each column is
+drawn with Pillow on its own pixels only: the frame region is blurred and
+tinted to a frosted ground, then the labels, values, status marks, lean glyphs
+and the trace are composited on top.
 """
 import math
 from functools import lru_cache
@@ -14,15 +15,37 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-LEFT_COLUMN = (14, 188)                # x range in 720-px-wide output
-RIGHT_COLUMN = (532, 706)              # the mirror of the left column
+from .lean_history import LeanHistory
+
+# x range in 720-px-wide output: 6 % side margins, the Reels side margin
+# reported from Meta's ad guidance; the top is the owner's choice (spec §11).
+LEFT_COLUMN = (44, 184)
+RIGHT_COLUMN = (536, 676)              # the mirror of the left column
 COLUMN_WIDTH = LEFT_COLUMN[1] - LEFT_COLUMN[0]
-PANEL_TOP = 150
+PANEL_TOP = 100
 PANEL_BOTTOM_LIMIT = 1216
-PAD = 16
-COLUMN_STEP = 78                      # x offset of the right-leg value
-VALUE_WIDTH = COLUMN_STEP - 20        # room for one value after its mark and side letter
-CORNER_RADIUS = 16
+PAD = 10
+LABEL_STEP = 23                       # label line height
+ROW_STEP = 44                         # value line height after a label
+COLUMN_STEP = 64                      # x offset of the right-leg value
+VALUE_OFFSET = 17                     # value x after its status mark and side letter
+VALUE_WIDTH = COLUMN_STEP - VALUE_OFFSET
+
+# Lean glyphs: the shin pair of the edge row and the inclination glyph.
+SHIN_CENTERS = (COLUMN_WIDTH // 4, COLUMN_WIDTH * 3 // 4)
+SHIN_LENGTH = 30
+SHIN_WIDTH = 3
+SMALL_GLYPH_LENGTH = 20
+SMALL_GLYPH_WIDTH = 2
+# Edge trace: +-60 degrees at +-50 px, newest at the top.
+TRACE_CENTER = COLUMN_WIDTH // 2
+TRACE_RANGE = 60.0
+TRACE_HALF_WIDTH = 50.0
+TRACE_LEFT = TRACE_CENTER - TRACE_HALF_WIDTH
+TRACE_RIGHT = TRACE_CENTER + TRACE_HALF_WIDTH
+TRACE_HEIGHT = 80
+TRACE_WIDTH = 2
+CORNER_RADIUS = 14
 BLUR_SIGMA = 14.0
 GLASS_ALPHA = 150 / 255
 
@@ -40,14 +63,15 @@ STATUS = {
 }
 DIM = STATUS["info"]
 DASH = "–"
+MINUS = "−"
 
 # First available system font wins; Pillow's built-in font is the fallback.
 FONT_CANDIDATES = ("bahnschrift.ttf", "DejaVuSans.ttf", "Arial.ttf")
 # role: (size, Bahnschrift variation)
 FONT_ROLES = {
-    "label": (19, b"SemiLight"),
-    "side": (15, b"SemiLight"),
-    "value": (27, b"Regular"),
+    "label": (16, b"SemiLight"),
+    "side": (13, b"SemiLight"),
+    "value": (22, b"Regular"),
 }
 
 # load_default(size) returns a bitmap ImageFont when FreeType is unavailable.
@@ -87,7 +111,20 @@ def _fonts() -> Dict[str, Font]:
 
 
 def _format(value: Optional[float]) -> str:
+    """Whole-degree magnitude, or a dash."""
     return DASH if value is None else f"{abs(value):.0f}°"
+
+
+def _format_signed(value: Optional[float]) -> str:
+    """Whole degrees with a true minus sign, or a dash."""
+    if value is None:
+        return DASH
+    rounded = int(round(value))
+    return f"{MINUS if rounded < 0 else ''}{abs(rounded)}°"
+
+
+def _lean(analysis: dict, key: str) -> Optional[float]:
+    return (analysis.get("lean") or {}).get(key)
 
 
 def _metric(analysis: dict, key: str) -> Tuple[Optional[float], str]:
@@ -109,6 +146,12 @@ def _joint_rows(analysis: dict) -> List[Tuple[str, List[Tuple[Optional[float], s
     return rows
 
 
+def _trace_x(degrees: float) -> float:
+    """Column x of a lean value on the trace, clipped to +-TRACE_RANGE."""
+    clipped = max(-TRACE_RANGE, min(TRACE_RANGE, degrees))
+    return TRACE_CENTER + clipped * TRACE_HALF_WIDTH / TRACE_RANGE
+
+
 class _Column:
     """A transparent layer of one column's content, drawn top to bottom."""
 
@@ -116,12 +159,16 @@ class _Column:
         self.fonts = _fonts()
         self.layer = Image.new("RGBA", (COLUMN_WIDTH, PANEL_BOTTOM_LIMIT - PANEL_TOP), (0, 0, 0, 0))
         self.draw = ImageDraw.Draw(self.layer)
-        self.y = 20
-        self.bottom = 20
+        self.y = 14
+        self.bottom = 14
 
     def label(self, text: str) -> None:
         self.draw.text((PAD, self.y), text, font=self.fonts["label"], fill=MIST)
-        self.y += 28
+        self.y += LABEL_STEP
+
+    def _end_row(self) -> None:
+        self.bottom = self.y + ROW_STEP - 6
+        self.y += ROW_STEP
 
     def metric_row(self, text: str, values: List[Tuple[Optional[float], str]]) -> None:
         """A label over one value or an L/R pair, each with its status mark."""
@@ -129,34 +176,99 @@ class _Column:
         draw, y = self.draw, self.y
         for col, (value, status) in enumerate(values):
             x = PAD + col * COLUMN_STEP
-            draw.rectangle((x, y + 4, x + 1, y + 27), fill=STATUS[status])
+            draw.rectangle((x, y + 3, x + 1, y + 22), fill=STATUS[status])
             if len(values) == 2:
-                draw.text((x + 7, y + 11), "LR"[col], font=self.fonts["side"], fill=MIST)
-                x += 13
-            draw.text((x + 7, y), _format(value), font=self.fonts["value"],
+                draw.text((x + 6, y + 8), "LR"[col], font=self.fonts["side"], fill=MIST)
+                x += VALUE_OFFSET - 6
+            draw.text((x + 6, y), _format(value), font=self.fonts["value"],
                       fill=SNOW if value is not None else DIM)
-        self.bottom = y + 48
-        self.y += 54
+        self._end_row()
+
+    def _glyph(self, cx: float, base: float, value: Optional[float], length: int,
+               width: int, ground: int) -> None:
+        """A dim ground and vertical reference, and the value's lean in ice blue.
+
+        The stroke leans the way the measured part leans on screen: a negative
+        value tips it to the left.
+        """
+        draw = self.draw
+        draw.line((cx - ground, base, cx + ground, base), fill=MIST + (150,), width=1)
+        draw.line((cx, base, cx, base - length), fill=MIST + (110,), width=1)
+        if value is None:
+            return
+        angle = math.radians(value)
+        tip = (cx + length * math.sin(angle), base - length * math.cos(angle))
+        draw.line((cx, base, *tip), fill=ICE, width=width)
+        r = width
+        draw.ellipse((tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r), fill=ICE)
+
+    def indicator_row(self, text: str, value: Optional[float], signed: bool = False,
+                      glyph: bool = False) -> None:
+        """A label over one ungraded value in ice blue, with an optional lean glyph."""
+        self.label(text)
+        shown = _format_signed(value) if signed else _format(value)
+        self.draw.text((PAD, self.y), shown, font=self.fonts["value"],
+                       fill=ICE if value is not None else DIM)
+        if glyph:
+            cx = COLUMN_WIDTH - PAD - SMALL_GLYPH_LENGTH
+            self._glyph(cx, self.y + 24, value, SMALL_GLYPH_LENGTH, SMALL_GLYPH_WIDTH, 13)
+        self._end_row()
+
+    def turn_row(self, history: Optional[LeanHistory]) -> None:
+        """The turn count and its screen side; a dash before the first turn."""
+        self.label("Turn")
+        if history is None or history.turn_count == 0:
+            self.draw.text((PAD, self.y), DASH, font=self.fonts["value"], fill=DIM)
+        else:
+            count = str(history.turn_count)
+            self.draw.text((PAD, self.y), count, font=self.fonts["value"], fill=ICE)
+            x = PAD + self.fonts["value"].getlength(count) + 8
+            self.draw.text((x, self.y + 5), history.side, font=self.fonts["label"], fill=MIST)
+        self._end_row()
 
     def edge_row(self, edge: dict) -> None:
-        """The one emphasis: each shin drawn at its tilt from vertical."""
+        """The one emphasis: each shin drawn at its signed tilt from vertical."""
         self.label("Edge angle")
-        draw, base = self.draw, self.y + 50
+        draw, base = self.draw, self.y + SHIN_LENGTH + 6
         for col, key in enumerate(("left", "right")):
             value = edge.get(key)
-            cx = PAD + 22 + col * COLUMN_STEP
-            draw.line((cx - 20, base, cx + 26, base), fill=MIST + (150,), width=1)
-            draw.line((cx, base, cx, base - 44), fill=MIST + (110,), width=1)
-            if value is not None:
-                angle = math.radians(abs(value))  # unsigned: both glyphs lean right
-                tip = (cx + 44 * math.sin(angle), base - 44 * math.cos(angle))
-                draw.line((cx, base, *tip), fill=ICE, width=4)
-                draw.ellipse((tip[0] - 4, tip[1] - 4, tip[0] + 4, tip[1] + 4), fill=ICE)
-            draw.text((cx - 22, base + 15), "LR"[col], font=self.fonts["side"], fill=MIST)
-            draw.text((cx - 9, base + 4), _format(value), font=self.fonts["value"],
+            cx = SHIN_CENTERS[col]
+            self._glyph(cx, base, value, SHIN_LENGTH, SHIN_WIDTH, 24)
+            draw.text((cx - 24, base + 11), "LR"[col], font=self.fonts["side"], fill=MIST)
+            draw.text((cx - 13, base + 3), _format(value), font=self.fonts["value"],
                       fill=ICE if value is not None else DIM)
-        self.bottom = base + 54
-        self.y += 104
+        self.bottom = base + 40
+        self.y = base + ROW_STEP
+
+    def trace_row(self, history: Optional[LeanHistory]) -> None:
+        """The lean signal of the last 3 s: lean across, time down, newest on top."""
+        self.label("Edge, last 3 s")
+        draw, top = self.draw, self.y + 4
+        bottom = top + TRACE_HEIGHT
+        draw.line((TRACE_CENTER, top, TRACE_CENTER, bottom), fill=MIST + (130,), width=1)
+        for offset in (-30.0, 30.0):
+            x = _trace_x(offset)
+            draw.line((x, top, x, bottom), fill=MIST + (50,), width=1)
+        if history is not None:
+            slots = max(1, history.trace.maxlen - 1)
+            newest = len(history.trace) - 1
+            segment: List[float] = []
+            segments = [segment]
+            for i, value in enumerate(history.trace):
+                if value is None:
+                    segment = []
+                    segments.append(segment)
+                    continue
+                segment.extend((_trace_x(value), top + (newest - i) * TRACE_HEIGHT / slots))
+            for points in segments:
+                if len(points) >= 4:
+                    draw.line(points, fill=ICE, width=TRACE_WIDTH)
+            last = history.trace[-1] if history.trace else None
+            if last is not None:
+                x = _trace_x(last)
+                draw.ellipse((x - 3, top - 3, x + 3, top + 3), fill=ICE)
+        self.bottom = bottom + 10
+        self.y = bottom + 16
 
     def finish(self) -> Image.Image:
         height = self.bottom
@@ -166,18 +278,22 @@ class _Column:
 
 
 def _left_content(analysis: dict) -> Image.Image:
-    """Joint angles: knee, hip and, when measured, ankle."""
+    """Posture: knee, hip, ankle when measured, shoulder tilt and angulation."""
     column = _Column()
     for text, values in _joint_rows(analysis):
         column.metric_row(text, values)
+    column.metric_row("Shoulder tilt", [_metric(analysis, "shoulder_tilt")])
+    column.indicator_row("Angulation", _lean(analysis, "angulation"), signed=True)
     return column.finish()
 
 
-def _right_content(analysis: dict) -> Image.Image:
-    """Shoulder tilt and the edge-angle indicators."""
+def _right_content(analysis: dict, history: Optional[LeanHistory]) -> Image.Image:
+    """Lean: turn count, edge-angle indicators, inclination and the edge trace."""
     column = _Column()
-    column.metric_row("Shoulder tilt", [_metric(analysis, "shoulder_tilt")])
+    column.turn_row(history)
     column.edge_row(analysis.get("edge") or {})
+    column.indicator_row("Inclination", _lean(analysis, "inclination"), glyph=True)
+    column.trace_row(history)
     return column.finish()
 
 
@@ -215,9 +331,13 @@ def _composite(frame: np.ndarray, left: int, content: Image.Image) -> None:
     region[:] = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGBA2BGR)
 
 
-def draw_portrait_info_panel(frame: np.ndarray, analysis: Optional[dict]) -> None:
-    """Draw the two information columns on a BGR portrait frame in place."""
+def draw_portrait_info_panel(frame: np.ndarray, analysis: Optional[dict],
+                             history: Optional[LeanHistory] = None) -> None:
+    """Draw the two information columns on a BGR portrait frame in place.
+
+    ``history`` is read, never updated: the caller advances it once per frame.
+    """
     if analysis is None:
         return
     _composite(frame, LEFT_COLUMN[0], _left_content(analysis))
-    _composite(frame, RIGHT_COLUMN[0], _right_content(analysis))
+    _composite(frame, RIGHT_COLUMN[0], _right_content(analysis, history))

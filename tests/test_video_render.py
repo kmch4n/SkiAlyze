@@ -46,10 +46,11 @@ class VideoRenderGeometryTest(unittest.TestCase):
         self.assertEqual(source.crop_xyxy, (0.0, 0.0, 320.0, 240.0))
 
     def test_portrait_zoom_uses_three_quarters_of_requested_scale(self):
-        bbox = (900, 400, 100, 200)
+        # Narrow enough that the columns' safe bound (PNL-01) does not cap the scale.
+        bbox = (900, 400, 80, 200)
         zoomed = renderer(1920, 1080, zoom_enabled=True).next_transform(bbox, None)
         base_width = 1080 * 9 / 16
-        requested = np.sqrt(base_width * 1080 * 0.35 / (100 * 200))
+        requested = np.sqrt(base_width * 1080 * 0.35 / (80 * 200))
         actual_scale = base_width / (zoomed.crop_xyxy[2] - zoomed.crop_xyxy[0])
         self.assertAlmostEqual(actual_scale, requested * 0.75, places=6)
 
@@ -60,7 +61,7 @@ class VideoRenderGeometryTest(unittest.TestCase):
 
     def test_portrait_zoom_multiplier_cannot_zoom_out_by_itself(self):
         # Narrow enough that the column's safe bound (PNL-01) does not cap the scale.
-        bbox = (210, 320, 300, 600)
+        bbox = (230, 320, 260, 600)
         zoomed = renderer(720, 1280, zoom_enabled=True).next_transform(bbox, None)
         no_zoom = renderer(720, 1280, zoom_enabled=False).next_transform(bbox, None)
         zoomed_scale = 720 / (zoomed.crop_xyxy[2] - zoomed.crop_xyxy[0])

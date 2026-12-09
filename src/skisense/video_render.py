@@ -12,10 +12,10 @@ BBox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 PORTRAIT_ZOOM_FACTOR = 0.75
 # Horizontal bounds of the portrait safe rectangle: the inner edges of the two
-# information columns (188 and 532 px) plus a 12 px gap (zoom-and-rendering.md
+# information columns (184 and 536 px) plus a 12 px gap (zoom-and-rendering.md
 # §11, PNL-01).
-PORTRAIT_SAFE_LEFT = 200.0
-PORTRAIT_SAFE_RIGHT = 520.0
+PORTRAIT_SAFE_LEFT = 196.0
+PORTRAIT_SAFE_RIGHT = 524.0
 
 
 def clip_bbox_to_source(
@@ -115,6 +115,9 @@ class VideoRenderer:
             self.base_height = float(source_height)
         self._last_crop: Optional[Tuple[float, float, float, float]] = None
         self._missing_frames = 0
+        # Per-run turn count and edge trace of portrait video, set by the
+        # caller that knows the frame rate (edge-angle.md §5).
+        self.lean_history = None
 
     def next_transform(
         self, selected_bbox: Optional[BBox], torso_center: Optional[Point]

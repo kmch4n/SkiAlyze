@@ -8,7 +8,7 @@
 python run.py [--high] [--fast] [--target-mode {longest,largest}]
               [--pose-backend {yolo26,sam3d,yolo11}] [--image]
               [--video-format {source,portrait}] [--center-person]
-              [--zoom-ratio R] [--zoom-max-scale S] [--stabilize]
+              [--zoom-ratio R] [--zoom-max-scale S] [--stabilize | --no-stabilize]
               [--no-box] [--no-skeleton] [--no-info-panel]
               [--ski-trajectory] [--no-ski-trails] [--no-ski-lines] [--no-ski-panorama]
               [input_file]
@@ -24,7 +24,7 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | `--pose-backend` | `None`, resolved from `SKISENSE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; an explicit value bypasses an invalid `.env` backend (§3.1); constructor errors still possible |
 | `--video-format`, `--center-person` | `source`, off | Video-only; [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility-mob-01) |
 | `--zoom-ratio`, `--zoom-max-scale` | `None`, resolved from `.env` | Video-only; §1.2 |
-| `--stabilize` | off | Video-only, normal mode, not with `--center-person`; two-pass smoothed framing ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) |
+| `--stabilize`, `--no-stabilize` | on for portrait video without `--fast` and `--center-person`, off otherwise (*before 2026-12-09:* off) | Video-only, mutually exclusive; explicit `--stabilize` only in normal mode and not with `--center-person`; two-pass smoothed framing ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) |
 | `--no-box`, `--no-skeleton`, `--no-info-panel` | drawn | Video-only; hide one overlay ([zoom-and-rendering.md §10](zoom-and-rendering.md#10-overlay-visibility-options-ovl-01)) |
 | `--ski-trajectory` | off | Video-only, normal mode; per-ski trails, lines and panoramas ([ski-trajectory.md](ski-trajectory.md)) |
 | `--no-ski-trails`, `--no-ski-lines`, `--no-ski-panorama` | on with `--ski-trajectory` | Require `--ski-trajectory` ([ski-trajectory.md §2](ski-trajectory.md#2-public-options-and-mode-matrix-ski-01)) |
@@ -69,7 +69,7 @@ python run.py ski.mp4 --target-mode longest
 python run.py ski.mp4 --fast --pose-backend yolo26
 python run.py skier.png --image --pose-backend sam3d
 python run.py ski.mp4 --video-format portrait --zoom-ratio 0.2
-python run.py ski.mp4 --ski-trajectory --video-format portrait --stabilize --no-box
+python run.py ski.mp4 --ski-trajectory --video-format portrait --no-box   # stabilized by default
 python compare.py ski.mp4 --frames 30,90 --models yolo11,yolo26
 ```
 
