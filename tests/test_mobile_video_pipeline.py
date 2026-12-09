@@ -1,6 +1,6 @@
 """CLI and video orchestration for optional portrait and centered output.
 
-Contracts: MOB-01, MOB-02, MOB-03
+Contracts: MOB-01, MOB-02, MOB-03, PNL-01
 """
 import runpy
 import sys

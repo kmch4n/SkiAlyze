@@ -8,7 +8,7 @@ on top.
 """
 import math
 from functools import lru_cache
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -50,10 +50,13 @@ FONT_ROLES = {
     "value": (27, b"Regular"),
 }
 
+# load_default(size) returns a bitmap ImageFont when FreeType is unavailable.
+Font = Union[ImageFont.FreeTypeFont, ImageFont.ImageFont]
+
 JOINT_ROWS = (("knee", "Knee bend"), ("hip", "Hip bend"), ("ankle", "Ankle flex"))
 
 
-def _load(name: Optional[str], size: int, style: bytes):
+def _load(name: Optional[str], size: int, style: bytes) -> Font:
     if name is None:
         return ImageFont.load_default(size)
     font = ImageFont.truetype(name, size)
@@ -65,7 +68,7 @@ def _load(name: Optional[str], size: int, style: bytes):
 
 
 @lru_cache(maxsize=1)
-def _fonts() -> Dict[str, ImageFont.FreeTypeFont]:
+def _fonts() -> Dict[str, Font]:
     """Load every role's font once; shrink the value font until ``188°`` fits."""
     name = None
     for candidate in FONT_CANDIDATES:

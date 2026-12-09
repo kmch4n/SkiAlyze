@@ -117,6 +117,16 @@ class PixelsTest(unittest.TestCase):
         _, with_ankles = drawn_text(analysis(ankles=True))
         self.assertGreater(left_bottom(with_ankles), left_bottom(without))
 
+    def test_frames_smaller_than_the_portrait_canvas_are_clipped(self):
+        for height, width in ((300, 720), (1280, 600)):
+            with self.subTest(height=height, width=width):
+                frame = np.full((height, width, 3), 100, np.uint8)
+                main_module.draw_info_panel(frame, analysis(ankles=True), portrait=True)
+                self.assertEqual(frame.shape, (height, width, 3))
+                xs, _ = self.changed(frame)
+                self.assertGreater((xs < panel.LEFT_COLUMN[1]).sum(), 1000)
+                self.assertTrue(np.all(frame[:, panel.LEFT_COLUMN[1]:panel.RIGHT_COLUMN[0]] == 100))
+
     def test_no_analysis_changes_nothing(self):
         frame = np.full((1280, 720, 3), 100, np.uint8)
         main_module.draw_info_panel(frame, None, portrait=True)

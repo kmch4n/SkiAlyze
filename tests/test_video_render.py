@@ -1,6 +1,6 @@
 """Geometry for optional portrait and centered-person video output.
 
-Contracts: MOB-02, MOB-03
+Contracts: MOB-02, MOB-03, PNL-01
 """
 
 import unittest
