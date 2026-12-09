@@ -6,7 +6,7 @@
 
 The user wants to see **where each of the two skis travelled** through a run: one smooth trail per ski, drawn into the analysed video, plus one stitched still image per camera shot. There is deliberately no combined "centre of both skis" track, because it hides the left/right difference that matters.
 
-Non-goals: metric slope coordinates (the reference frame is the camera's first frame of a shot, not the snow surface), speed, turn radius or any other number derived from the trails, edge angle, ski tip/tail keypoints, and any change to detection, target selection, pose estimation, scoring or the best-shot ranking. No accuracy claim is made: the trails are a visualisation of tracked image positions.
+Non-goals: metric slope coordinates (the reference frame is the camera's first frame of a shot, not the snow surface), speed, turn radius or any other number derived from the trails, edge angle (a pose-based per-leg indicator is specified separately in [edge-angle.md](edge-angle.md)), ski tip/tail keypoints, and any change to detection, target selection, pose estimation, scoring or the best-shot ranking. No accuracy claim is made: the trails are a visualisation of tracked image positions.
 
 ## 2. Public options and mode matrix (SKI-01)
 

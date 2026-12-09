@@ -32,6 +32,7 @@ from .errors import (
 )
 from .camera_motion import CameraMotionTracker, segment_lengths
 from .pose_topology import MHR_BODY, PoseTopology
+from .portrait_panel import draw_portrait_info_panel
 from .ski_tracking import SkiObserver, entry_ankles, load_ski_segmenter
 from .stabilized_framing import FramingInput, StabilizeSettings, stabilized_crops
 from .two_pass import (
@@ -459,48 +460,14 @@ def draw_target_overlay_with_transform(
             cv2.circle(frame, point, 3, (0, 0, 255), -1)
 
 
-def draw_portrait_info_panel(frame, analysis):
-    """Draw a compact, phone-legible panel across a portrait frame's top."""
-    if analysis is None:
-        return
-    angles = analysis["angles"]
-    evaluations = analysis["evaluations"]
-    score = analysis["score"]
-    panel = frame.copy()
-    cv2.rectangle(panel, (12, 12), (708, 216), (0, 0, 0), -1)
-    cv2.addWeighted(panel, 0.75, frame, 0.25, 0, frame)
-    font = cv2.FONT_HERSHEY_SIMPLEX
-
-    def metric(label, key, fmt):
-        result = evaluations[key]
-        if result["status"] == "info" or result["label"] == "N/A":
-            return f"{label}: N/A"
-        return f"{label}: {angles[key]:{fmt}}"
-
-    cv2.putText(frame, "Pose Analysis", (24, 45), font, 1.0, (255, 255, 255), 2)
-    columns = ((24, "left"), (366, "right"))
-    for x, side in columns:
-        for y, name, label, fmt in (
-            (85, f"{side}_knee", f"{side[0].upper()} Knee", ".0f"),
-            (125, f"{side}_hip", f"{side[0].upper()} Hip", ".0f"),
-            (165, f"{side}_ankle", f"{side[0].upper()} Ankle", ".0f"),
-        ):
-            color = COLORS[evaluations[name]["status"]]
-            cv2.putText(frame, metric(label, name, fmt), (x, y),
-                        font, 0.85, color, 2)
-    shoulder = "shoulder_tilt"
-    cv2.putText(frame, metric("Shoulder", shoulder, ".1f"), (24, 202),
-                font, 0.85, COLORS[evaluations[shoulder]["status"]], 2)
-    score_color = (
-        COLORS["good"] if score >= 70 else
-        COLORS["warning"] if score >= 40 else COLORS["bad"]
-    )
-    cv2.putText(frame, f"Score: {score}/100", (366, 202),
-                font, 0.9, score_color, 2)
+def _format_edge(value) -> str:
+    """Whole-degree text of one edge-angle indicator (edge-angle.md §3)."""
+    return "N/A" if value is None else f"{value:.0f}"
 
 
 def draw_info_panel(frame, analysis, portrait=False):
-    """Draw pose analysis info panel on top-left of frame with adaptive scaling."""
+    """Draw the pose analysis panel: top-left on source-size frames, a left-edge
+    column on portrait frames (zoom-and-rendering.md §11)."""
     if analysis is None:
         return
     if portrait:
@@ -571,6 +538,13 @@ def draw_info_panel(frame, analysis, portrait=False):
     color = COLORS[evals['right_ankle']['status']]
     cv2.putText(frame, _format_metric("R Ankle", "right_ankle", ".0f"),
                 (panel_x + column2_offset, y_pos), font, font_scale, color, thickness)
+
+    y_pos += line_height
+    edge = analysis.get('edge') or {}
+    cv2.putText(frame, f"L Edge: {_format_edge(edge.get('left'))}",
+                (panel_x + text_padding, y_pos), font, font_scale, COLORS['info'], thickness)
+    cv2.putText(frame, f"R Edge: {_format_edge(edge.get('right'))}",
+                (panel_x + column2_offset, y_pos), font, font_scale, COLORS['info'], thickness)
 
     y_pos += line_height + text_padding
     score_color = COLORS['good'] if score >= 70 else (COLORS['warning'] if score >= 40 else COLORS['bad'])

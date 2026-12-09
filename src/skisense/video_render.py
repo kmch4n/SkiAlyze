@@ -11,6 +11,11 @@ import numpy as np
 BBox = Tuple[float, float, float, float]
 Point = Tuple[float, float]
 PORTRAIT_ZOOM_FACTOR = 0.75
+# Horizontal bounds of the portrait safe rectangle: the inner edges of the two
+# information columns (188 and 532 px) plus a 12 px gap (zoom-and-rendering.md
+# §11, PNL-01).
+PORTRAIT_SAFE_LEFT = 200.0
+PORTRAIT_SAFE_RIGHT = 520.0
 
 
 def clip_bbox_to_source(
@@ -40,7 +45,8 @@ class VideoRenderOptions:
     max_scale: float = 5.0
     # False keeps the scale at >= 1 so the crop stays inside the source and
     # no black padding is rendered: the default zoomed output (#23,
-    # zoom-and-rendering.md §8). Portrait and strict-center output pad.
+    # zoom-and-rendering.md §8). Strict-center output pads; target-following
+    # portrait output never does, whatever this flag (PNL-01).
     allow_padding: bool = True
 
     def __post_init__(self) -> None:
@@ -136,9 +142,10 @@ class VideoRenderer:
                     requested = max(1.0, requested * PORTRAIT_ZOOM_FACTOR)
             else:
                 requested = 1.0
-            safe_left = 0.05 * self.output_width
-            safe_right = 0.95 * self.output_width
-            safe_top = 232.0 if self.options.format == "portrait" else 0.05 * self.output_height
+            portrait = self.options.format == "portrait"
+            safe_left = PORTRAIT_SAFE_LEFT if portrait else 0.05 * self.output_width
+            safe_right = PORTRAIT_SAFE_RIGHT if portrait else 0.95 * self.output_width
+            safe_top = 0.05 * self.output_height
             safe_bottom = 0.95 * self.output_height
             limit = [requested]
             for edge_distance, output_room, base_size, output_size in (
@@ -154,7 +161,9 @@ class VideoRenderer:
                 if edge_distance > 0:
                     limit.append(output_room * base_size / (output_size * edge_distance))
             scale = min(limit)
-            if not self.options.allow_padding:
+            if not self.options.allow_padding or (portrait and not self.options.center_person):
+                # No black padding: default source output (#23) and
+                # target-following portrait output (PNL-01).
                 scale = max(1.0, scale)
             self._missing_frames = 0
         else:
@@ -178,18 +187,9 @@ class VideoRenderer:
             else:
                 x1 = (self.source_width - crop_w) / 2
             if crop_h <= self.source_height:
-                shifted_y1 = max(0.0, min(y1, self.source_height - crop_h))
+                y1 = max(0.0, min(y1, self.source_height - crop_h))
             else:
-                shifted_y1 = (self.source_height - crop_h) / 2
-            if bbox is None or self.options.format != "portrait":
-                y1 = shifted_y1
-            else:
-                box_top = (bbox[1] - shifted_y1) * self.output_height / crop_h
-                box_bottom = (
-                    bbox[1] + bbox[3] - shifted_y1
-                ) * self.output_height / crop_h
-                if box_top >= 232.0 - 1e-6 and box_bottom <= 0.95 * self.output_height + 1e-6:
-                    y1 = shifted_y1
+                y1 = (self.source_height - crop_h) / 2
         crop = (x1, y1, x1 + crop_w, y1 + crop_h)
         if bbox is not None:
             self._last_crop = crop

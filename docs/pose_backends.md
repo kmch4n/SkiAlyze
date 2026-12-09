@@ -126,7 +126,8 @@ season's clips as a set.
 ## Known limitations
 
 - YOLO11 and YOLO26 cannot produce an ankle angle (COCO-17 has no foot landmark);
-  the info panel shows `N/A`.
+  the info panel shows `N/A`, and the portrait left column leaves out
+  its `Ankle flex` row.
 - `sam3d` requires CUDA. Selecting `sam3d` on an environment where
   `SKISENSE_DEVICE` does not resolve to CUDA raises a `RuntimeError` at
   backend construction, naming the `--pose-backend yolo26` alternative.

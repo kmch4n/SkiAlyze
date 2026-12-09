@@ -213,6 +213,12 @@ attached to landmarks so existing draw helpers keep working unchanged.
 - **video_render.py**: `VideoRenderer` computes one source-to-output
   transform per frame for zoomed, portrait and centered video, with a
   29-frame hold and a reset on the 30th missing frame.
+- **portrait_panel.py**: The portrait video's two information columns
+  (joint angles left; shoulder tilt and edge angle right; no score),
+  drawn with Pillow on the columns' pixels only. Their inner edges set
+  `video_render.PORTRAIT_SAFE_LEFT` / `PORTRAIT_SAFE_RIGHT` (200 / 520),
+  the horizontal bounds of the portrait framing
+  (`docs/spec/zoom-and-rendering.md` §11).
 - **zoom_tracker.py**: Legacy area-only zoom tracker. `process_video` no
   longer uses it (#23); it remains for compatibility. The legacy
   scale/smoothing/padding arguments are accepted but unused.

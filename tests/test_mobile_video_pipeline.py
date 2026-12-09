@@ -208,7 +208,9 @@ class MobileVideoPipelineTest(unittest.TestCase):
             "score": 80,
         }
         video_module.draw_info_panel(frame, analysis, portrait=True)
-        self.assertTrue(np.any(frame[25:205, 24:690] != 100))
+        self.assertTrue(np.any(frame[150:600, 14:188] != 100))
+        self.assertTrue(np.any(frame[150:600, 532:706] != 100))
+        self.assertTrue(np.all(frame[:, 188:532] == 100))  # two side columns (PNL-01)
         np.testing.assert_array_equal(frame[640, 360], [100, 100, 100])
 
     def test_landmark_and_bbox_use_the_same_output_transform(self):

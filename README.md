@@ -24,6 +24,12 @@ the best-scoring frame, and per-joint readouts are written to disk.
   `--pose-backend`. See [Pose backends](#pose-backends)
 - **Joint-angle evaluation** — knee / hip in 2D with YOLO, or knee / hip /
   ankle in 3D with SAM 3D Body; shoulder tilt in 2D
+- **Edge-angle indicator** — `L Edge` / `R Edge` in the information panel
+  (`Edge angle`, with a tilted shin glyph per leg, in portrait video):
+  the tilt of each lower leg from the image vertical, a rough stand-in for
+  each ski's edge angle. It is not scored, assumes a level camera, and reads
+  high when the camera looks down from above
+  ([edge-angle spec](docs/spec/edge-angle.md))
 - **Overall score** — 0–100 over the angles that can be measured. It is
   heuristic feedback with unvalidated thresholds, not an objective
   competition, judging or certification score
@@ -85,7 +91,11 @@ keeps the midpoint of the selected **visible** person box at the output
 center while that box exists; missing detections cannot be recovered by
 framing. Portrait uses 75% of the requested zoom magnification, with a minimum
 scale of 1 before fitting the person, to leave
-more space around the skier. Both options are video-only. The generated `mp4v` MP4 has no audio;
+more space around the skier. Portrait video shows the readings in two frosted
+columns, joint angles on the left and shoulder tilt and edge angle on the
+right, without the score; the skier stays centered between them and
+target-following portrait output never adds black padding; see
+[the column contract](docs/spec/zoom-and-rendering.md#11-portrait-information-columns-pnl-01). Both options are video-only. The generated `mp4v` MP4 has no audio;
 phone playback and social-platform compatibility are not guaranteed. See
 the [rendering contract](docs/spec/mobile-video-and-centering.md).
 

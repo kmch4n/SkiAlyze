@@ -94,13 +94,16 @@ The returned integer is the **arithmetic mean with Python `int` truncation**. Th
   "score_version": int,            # 3 for this contract (§7)
   "shoulder_center": (float, float) | None,
   "hip_center": (float, float) | None,
-  "torso_center": (float, float) | None
+  "torso_center": (float, float) | None,
+  "edge": {"left": float | None, "right": float | None}   # not graded
 }
 ```
 
 The `angles` mapping stores **`0.0` for unavailable values**, so callers **must use `evaluations[key].status == 'info'`** to recognize `N/A`; a bare `0.0` is not reliable evidence of a measured angle. A too-short landmark list yields `None`. Degenerate or non-finite geometry makes only the affected metrics `N/A` (§2.1). Exceptions propagate. `score_version` identifies the scoring semantics revision (§7).
 
 `shoulder_center` and `hip_center` are averages of 2D ROI-pixel points, regardless of visibility; a center is `None` when one of its points is non-finite. `torso_center` is their midpoint if both shoulders and hips are visible; otherwise hip center if both hips are visible; otherwise shoulder center. It is used as a rendering/zoom target, not a biomechanical center of mass.
+
+`edge` is the per-leg edge-angle indicator of [edge-angle.md §2](edge-angle.md#2-measurement-edge-01): the unsigned 2D shin tilt from the image vertical in degrees, or `None`. It is informational only: it adds nothing to `angles` or `evaluations` and does not affect `score` or `score_version`.
 
 ## 6. Model comparability and interpretation
 

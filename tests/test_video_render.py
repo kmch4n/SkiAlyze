@@ -10,6 +10,8 @@ import numpy as np
 from src.skisense.video_render import (
     VideoRenderOptions,
     VideoRenderer,
+    PORTRAIT_SAFE_LEFT,
+    PORTRAIT_SAFE_RIGHT,
     clip_bbox_to_source,
 )
 
@@ -57,7 +59,8 @@ class VideoRenderGeometryTest(unittest.TestCase):
         )
 
     def test_portrait_zoom_multiplier_cannot_zoom_out_by_itself(self):
-        bbox = (160, 320, 400, 600)
+        # Narrow enough that the column's safe bound (PNL-01) does not cap the scale.
+        bbox = (210, 320, 300, 600)
         zoomed = renderer(720, 1280, zoom_enabled=True).next_transform(bbox, None)
         no_zoom = renderer(720, 1280, zoom_enabled=False).next_transform(bbox, None)
         zoomed_scale = 720 / (zoomed.crop_xyxy[2] - zoomed.crop_xyxy[0])
@@ -111,28 +114,74 @@ class VideoRenderGeometryTest(unittest.TestCase):
                 sy = (bottom - top) / h
                 self.assertAlmostEqual(sx, sy * (720 / 1280) / (9 / 16), places=7)
 
-    def test_tall_strict_center_box_stays_below_portrait_panel(self):
+    def test_tall_strict_center_box_uses_the_top_margin_beside_the_column(self):
         bbox = (800, 0, 200, 1080)
         transform = renderer(1920, 1080, zoom_enabled=True).next_transform(bbox, None)
-        self.assertGreaterEqual(transform.map_point(800, 0)[1], 232 - 1)
+        top = transform.map_point(800, 0)[1]
+        self.assertGreaterEqual(top, 0.05 * 1280 - 1)
+        self.assertLess(top, 232 - 1)  # the old banner bound no longer applies (PNL-01)
+        self.assertGreaterEqual(transform.map_point(800, 0)[0], PORTRAIT_SAFE_LEFT - 1)
         self.assertLessEqual(transform.map_point(1000, 1080)[1], 0.95 * 1280 + 1)
+
+    def test_wide_strict_center_box_stays_between_the_columns(self):
+        bbox = (700, 400, 520, 300)
+        transform = renderer(1920, 1080, zoom_enabled=True).next_transform(bbox, None)
+        self.assertGreaterEqual(transform.map_point(700, 400)[0], PORTRAIT_SAFE_LEFT - 1)
+        self.assertLessEqual(transform.map_point(1220, 700)[0], PORTRAIT_SAFE_RIGHT + 1)
+
+    def assert_inside_source(self, transform, width=1920, height=1080):
+        x1, y1, x2, y2 = transform.crop_xyxy
+        self.assertGreaterEqual(x1, -1e-6)
+        self.assertGreaterEqual(y1, -1e-6)
+        self.assertLessEqual(x2, width + 1e-6)
+        self.assertLessEqual(y2, height + 1e-6)
+        self.assertLessEqual(x2 - x1, 1080 * 9 / 16 + 1e-6)  # scale >= 1
+
+    def test_following_portrait_keeps_the_torso_at_the_canvas_center(self):
+        bbox = (700, 300, 100, 400)
+        transform = renderer(
+            1920, 1080, center_person=False, zoom_enabled=True,
+        ).next_transform(bbox, (760, 500))
+        cx, cy = transform.map_point(760, 500)
+        self.assertAlmostEqual(cx, 360, delta=1)
+        self.assertAlmostEqual(cy, 640, delta=1)
+        self.assert_inside_source(transform)
 
     def test_offset_torso_center_keeps_full_box_in_safe_rectangle(self):
         bbox = (700, 300, 100, 400)
         transform = renderer(
             1920, 1080, center_person=False, zoom_enabled=True,
-        ).next_transform(bbox, (830, 500))
-        self.assertGreaterEqual(transform.map_point(700, 300)[0], 0.05 * 720 - 1)
-        self.assertGreaterEqual(transform.map_point(700, 300)[1], 232 - 1)
-        self.assertLessEqual(transform.map_point(800, 700)[0], 0.95 * 720 + 1)
+        ).next_transform(bbox, (780, 500))
+        self.assertGreaterEqual(transform.map_point(700, 300)[0], PORTRAIT_SAFE_LEFT - 1)
+        self.assertGreaterEqual(transform.map_point(700, 300)[1], 0.05 * 1280 - 1)
+        self.assertLessEqual(transform.map_point(800, 700)[0], PORTRAIT_SAFE_RIGHT + 1)
         self.assertLessEqual(transform.map_point(800, 700)[1], 0.95 * 1280 + 1)
 
-    def test_best_effort_edge_shift_does_not_hide_box_under_panel(self):
+    def test_following_portrait_never_pads(self):
+        # Wide, tall and source-edge boxes, zoom on and off: no zoom-out, no padding.
+        for zoom in (True, False):
+            for bbox, torso in (
+                ((500, 300, 900, 300), (950, 450)),      # wider than the free area
+                ((800, 0, 200, 1080), (900, 400)),       # full height
+                ((0, 300, 150, 400), (75, 500)),         # left source edge
+                ((1780, 600, 140, 480), (1850, 800)),    # right/bottom source edge
+            ):
+                with self.subTest(zoom=zoom, bbox=bbox):
+                    transform = renderer(
+                        1920, 1080, center_person=False, zoom_enabled=zoom,
+                    ).next_transform(bbox, torso)
+                    self.assert_inside_source(transform)
+                    frame = np.full((1080, 1920, 3), 200, np.uint8)
+                    self.assertTrue(np.all(transform.render(frame)[2:-2, 2:-2] > 0))
+
+    def test_vertical_edge_shift_is_applied_in_portrait(self):
         bbox = (700, 0, 100, 800)
         transform = renderer(
             1920, 1080, center_person=False, zoom_enabled=True,
         ).next_transform(bbox, (750, 400))
-        self.assertGreaterEqual(transform.map_point(700, 0)[1], 232 - 1)
+        _x1, y1, _x2, _y2 = transform.crop_xyxy
+        self.assertGreaterEqual(y1, 0.0)  # shifted into the source, no top padding
+        self.assertGreaterEqual(transform.map_point(700, 0)[1], -1)
 
     def test_clips_off_frame_or_empty_target_boxes(self):
         self.assertEqual(clip_bbox_to_source((-10, 10, 30, 20), 100, 80), (0, 10, 20, 20))
@@ -158,7 +207,7 @@ class VideoRenderGeometryTest(unittest.TestCase):
     def test_portrait_hold_reuses_last_crop_rectangle(self):
         # Issue #63: the held crop must equal the last target crop, not a
         # re-shifted crop built from the stored centre and scale.
-        for box in ((900, 10, 120, 300), (900, 10, 120, 1000)):
+        for box in ((900, 10, 120, 300), (1200, 10, 120, 1000)):
             with self.subTest(box=box):
                 stream = renderer(1920, 1080, center_person=False, zoom_enabled=True)
                 selected = stream.next_transform(box, None)
@@ -174,7 +223,8 @@ class VideoRenderGeometryTest(unittest.TestCase):
                 )
 
     def test_portrait_crop_taller_than_source_is_held(self):
-        stream = renderer(1920, 1080, center_person=False, zoom_enabled=False)
+        # Only strict centering can zoom out below 1 since PNL-01.
+        stream = renderer(1920, 1080, center_person=True, zoom_enabled=False)
         selected = stream.next_transform((900, 10, 120, 1000), None)
         self.assertGreater(selected.crop_xyxy[3] - selected.crop_xyxy[1], 1080)
         held = stream.next_transform(None, None)

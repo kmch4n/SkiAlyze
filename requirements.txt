@@ -16,3 +16,6 @@ tqdm>=4.66.0
 python-dotenv>=1.0.0
 # make_smoothing_spline (ski trails, --stabilize) needs SciPy 1.10.
 scipy>=1.10
+# Portrait information column (zoom-and-rendering.md §11); ImageFont.load_default(size)
+# needs Pillow 10.1. HPND licence; already installed with Ultralytics.
+Pillow>=10.1
