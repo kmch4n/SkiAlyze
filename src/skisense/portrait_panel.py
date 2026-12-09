@@ -63,7 +63,7 @@ STATUS = {
 }
 DIM = STATUS["info"]
 DASH = "–"
-MINUS = "−"
+MINUS = "-"  # ASCII: Bahnschrift and Pillow's built-in font lack U+2212
 
 # First available system font wins; Pillow's built-in font is the fallback.
 FONT_CANDIDATES = ("bahnschrift.ttf", "DejaVuSans.ttf", "Arial.ttf")
@@ -116,7 +116,7 @@ def _format(value: Optional[float]) -> str:
 
 
 def _format_signed(value: Optional[float]) -> str:
-    """Whole degrees with a true minus sign, or a dash."""
+    """Whole degrees with a leading minus when negative, or a dash."""
     if value is None:
         return DASH
     rounded = int(round(value))

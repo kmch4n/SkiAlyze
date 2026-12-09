@@ -108,7 +108,7 @@ class RowsTest(unittest.TestCase):
 
     def test_negative_angulation_uses_a_minus_sign(self):
         texts, _ = drawn_text(analysis(lean=(-30.2, -12.4)))
-        self.assertIn("−12°", texts)
+        self.assertIn("-12°", texts)
         self.assertIn("30°", texts)  # the inclination is a magnitude
 
     def test_missing_edge_and_lean_keys_still_draw(self):
@@ -246,6 +246,10 @@ class PixelsTest(unittest.TestCase):
             texts, frame = drawn_text(analysis(), turning_history())
             self.assertIn("Edge angle", texts)
             self.assertGreater(len(self.changed(frame)[0]), 1000)
+
+    def test_the_minus_sign_has_a_glyph_in_every_font(self):
+        # U+2212 renders as a missing-glyph box in Bahnschrift and Pillow's font.
+        self.assertTrue(panel.MINUS.isascii())
 
     def test_value_font_fits_its_half_of_a_column(self):
         fonts = panel._fonts()

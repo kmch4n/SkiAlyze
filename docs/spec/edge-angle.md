@@ -60,7 +60,7 @@ The midpoints use both points of a pair: the **ankle** and **hip** midpoints nee
 - **Angulation** = `(leg − torso) × side`, where `leg = tilt(ankle midpoint → hip midpoint)`, `torso = tilt(hip midpoint → shoulder midpoint)` and `side = +1` when `leg ≥ 0`, else `−1`. Positive means the upper body is more upright than the legs (the legs are angulated into the turn); negative means the upper body leans further into the turn than the legs. `None` when any midpoint is missing.
 - The **view gate** of §2 applies: a profile view gives `None` for both.
 
-`lean` is not graded and changes no score, like `edge`. The source-size panel and still images do not show it; the portrait columns do ([zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01)): `Inclination` as a magnitude with a small glyph leaning the same way on screen, `Angulation` as a signed value (`−` for negative).
+`lean` is not graded and changes no score, like `edge`. The source-size panel and still images do not show it; the portrait columns do ([zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01)): `Inclination` as a magnitude with a small glyph leaning the same way on screen, `Angulation` as a signed value (`-` for negative).
 
 ## 5. Turn count and edge trace (EDGE-04)
 
