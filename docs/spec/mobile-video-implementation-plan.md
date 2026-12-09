@@ -2,6 +2,8 @@
 
 > **For agentic workers:** This plan was used for the CLI PoC under [change-protocol.md](change-protocol.md). Checked items have been implemented or verified on the feature branch, merged in PR #44; unchecked items remain acceptance or release work. See the [verification matrix](verification-matrix.md) for measured evidence.
 
+> **Superseded geometry:** the portrait banner, its 232 px top bound and the banner-safe rectangle below are historical. Since PNL-01 the portrait panel is two side columns and the safe rectangle is `[200, 520] × [64, 1216]`; see [zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01) and [mobile-video-and-centering.md §3](mobile-video-and-centering.md).
+
 **Goal:** Add a 720×1280 CLI portrait video option and an independent strict selected-person centering option without changing default renders, target choice or scoring.
 
 **Architecture:** Extract a deterministic source-to-output render transform from the current zoom path. Keep target selection and pose inference in source coordinates; render source pixels and overlays through the same transform, then draw the panel in output space. Wire the transform through normal/fast orchestration and writer setup.

@@ -51,7 +51,7 @@ Legacy `zoom_scale`, `smoothing` and `padding` constructor/config values are sto
 - `draw_target_overlay` uses `entry["detection_bbox"]` for its rectangle if a pose entry exists, otherwise the selected target bbox. It renders only the **selected** target.
 - `draw_bbox_on_zoomed_frame` computes transformed top-left and bottom-right corners; if **either corner is outside the crop**, the entire rectangle is omitted. Partial-clipping of a rectangle is not implemented.
 - `draw_landmarks_on_zoomed_frame` uses `PoseTopology.connections` and visibility thresholds to draw green BGR lines and red BGR dots. Each connection is skipped if either endpoint is unavailable or outside the crop. Individual points outside the crop are skipped; other points may still render.
-- `draw_info_panel` places a semitransparent black panel at top-left, scales dimensions/fonts by `frame_width/1280`, renders knees/hips/shoulder/ankles, and places the score below. Metric status controls color: good green, warning yellow, bad red, unavailable white. The panel returns without drawing if `analysis is None`.
+- `draw_info_panel` places a semitransparent black panel at top-left, scales dimensions/fonts by `frame_width/1280`, renders knees/hips/shoulder/ankles and the per-leg edge-angle indicator ([edge-angle.md §3](edge-angle.md#3-display-edge-02)), and places the score below. Metric status controls color: good green, warning yellow, bad red, unavailable white. The panel returns without drawing if `analysis is None`. Portrait output draws the two information columns of [§11](#11-portrait-information-columns-pnl-01) instead; the rest of this section describes the source-size and still-image panel.
 - The panel displays **`N/A` from evaluations**, not the sentinel `0.0` stored in `angles`. Score text is green when >=70, yellow for 40..69 and red below 40; this **UI color threshold is separate from the per-angle good/warning/bad thresholds**.
 - No timestamp, pose-confidence ribbon, loss-of-track label, turn-phase marker or per-person table is rendered.
 
@@ -124,3 +124,46 @@ The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defi
 | `--no-info-panel` | The information panel is not drawn. |
 
 They change rendered pixels of the video and `best_shot.jpg` only. Analysis, scores and best-shot choice are unchanged. All are video-only (argparse error with `--image`, exit 2). Without them the drawing is unchanged. Ski overlay options are in [ski-trajectory.md §2](ski-trajectory.md#2-public-options-and-mode-matrix-ski-01).
+
+## 11. Portrait information columns (PNL-01)
+
+**Accepted (to-be), 2026-12-09.** *Observed:* portrait video draws the information panel as a 696×204 black banner across the top (`draw_portrait_info_panel`), and the framing keeps the selected box below y = 232 so the banner never covers the skier. The left and right edges of the 9:16 frame stay empty while the banner takes the top. The owner chose a frosted column design from two mockups (design A), then asked for the content to be split between **two columns, one at each edge**, with the joint angles on the left and the edge angle on the right, and for the **score to be left out of portrait video** because it is not yet a useful reading (2026-12-09). This section replaces the banner for **portrait output only**. The source-size panel (§5) and still images are unchanged and still show the score.
+
+**Geometry.** In 720×1280 output pixels the left column occupies `x ∈ [14, 188)` and the right column its mirror `x ∈ [532, 706)`, both starting at `y = 150`. Each column's height follows its rows. Outside the two columns no pixel changes.
+
+**Ground.** The frame region under each column is blurred (a Gaussian of σ = 3.5 px at quarter resolution, about σ = 14 px at full resolution) and blended with glacier blue `#10283A` at 59 % opacity, inside a rectangle with 16 px rounded corners and a 1 px light rim (`#BEE1F0` at 27 %). The frosted ground keeps the columns legible over both sky and snow without a black box.
+
+**Rows.** Every label is a plain English phrase in sentence case:
+
+| Column | Label | Values | Status mark |
+| --- | --- | --- | --- |
+| left | `Knee bend` | `L` and `R` knee angles | per side |
+| left | `Hip bend` | `L` and `R` hip angles | per side |
+| left | `Ankle flex` | `L` and `R` ankle angles; the row is drawn only when at least one ankle has a value in that frame. COCO-17 backends never measure ankles, so the row never appears under `yolo26`/`yolo11`; SAM 3D Body measures both, so it always appears | per side |
+| right | `Shoulder tilt` | the absolute shoulder tilt | one |
+| right | `Edge angle` | `L` and `R` edge-angle indicators ([edge-angle.md §3](edge-angle.md#3-display-edge-02)) with a shin glyph each | none: not graded |
+
+- **Values** are whole degrees with `°`. A value is unavailable when its evaluation has status `info` or label `N/A` (the `angles` sentinel `0.0` is never shown) or, for the edge indicators, when it is `None` or absent; it is drawn as an en dash `–` in a dim colour.
+- **Status mark:** a 2 px wide, 24 px tall bar to the left of each graded value, in the status colour: good `#60D6A0`, warning `#F2C14E`, bad `#FF7060`, unavailable `#6E8796`. Value text is snow `#F4F8FA` and labels are mist `#A6C2D2`, whatever the status, so colour never carries the number.
+- **Shin glyph (the one emphasis):** per leg, a dim 46 px ground line and a dim 44 px vertical reference, and a 4 px ice-blue (`#78D6FF`) line of 44 px from the base, tilted from the vertical by the measured angle, with a dot at its tip; the value is written below in the same blue. The value is unsigned, so both glyphs lean to the right: the lean shows the size of the angle, never its direction. A missing value draws the references and a dim `–` only.
+- **No score.** Portrait video draws no score, score bar or score colour. The score is still computed, stored in the analysis and used for the best shot (`best_shot.jpg` is a portrait frame and therefore shows no score either).
+
+**Type and rendering.** The columns are drawn with Pillow (declared as `Pillow>=10.1`, HPND licence, already installed with Ultralytics). The typeface is the first available of the system fonts Bahnschrift (Windows; SemiLight labels, Regular values), DejaVu Sans (Linux) and Arial (macOS), else Pillow's built-in scalable font. No font file is bundled or downloaded; the look therefore varies by host, and a bundled open-licence font is future work that needs its own provenance and licence review. Value text shrinks, when a font is wider, until `188°` fits its half of a column. Fonts are loaded once per process, and only the columns' pixels are converted per frame.
+
+**Framing.** The portrait safe rectangle of [mobile-video-and-centering.md §3](mobile-video-and-centering.md#3-geometry-and-target-loss-behavior-mob-02) becomes `[200, 520] × [0.05·1280, 0.95·1280]`: each column's inner edge plus a 12 px gap. The skier stays at the canvas center. Target-following portrait output (no `--center-person`) never zooms below 1, so it renders no black padding; a box too wide for the free area at scale 1, or moved by the in-source shift, may pass under a column. `--center-person` may still zoom out and pad to keep the box inside the safe rectangle. The reservation depends only on the format, not on `--no-info-panel`, as the banner's did. Stabilized framing (§9) centres the chest and does not reserve the columns, as it did not reserve the banner.
+
+**Unchanged.** Analysis, scores, `score_version` and best-shot choice; the panel's presence rules (§5, §10); source-size and still-image panels; output names and sizes.
+
+**Compatibility.** Portrait videos made before this change show different panels, no score, and different framing: more room above the skier, less at the sides, and no black padding in target-following output. No numeric output changes.
+
+**Superseded drafts, same day.** A single left column (with the score) and framing that kept a 200 px left bound around the canvas center while allowing zoom below 1 put black padding above and below the skier in 25–70 % of the frames of the owner's clips (`m.MP4` 70 %, `S1040007.MP4` 25 %), which the owner rejected; a follow-up that moved the skier right of center was replaced by these two columns before implementation.
+
+**Acceptance (deterministic, CPU, no weights or fonts required).**
+
+1. The left column draws `Knee bend` and `Hip bend`, with `Ankle flex` after them exactly when an ankle value exists; the right column draws `Shoulder tilt` then `Edge angle`. No `Form score`, score number or `/100` is drawn.
+2. Values are drawn as `107°`; unavailable metrics and edge values as `–`.
+3. Only pixels inside the two columns (`[14, 188)` and `[532, 706)` in x, `[150, 1216)` in y) change, the frame centre band is untouched, and `analysis is None` changes nothing.
+4. The columns are drawn with Pillow's built-in font when no system font is found.
+5. Framing: without `--center-person` the scale is never below 1 and the crop always lies inside the source (no padding), for wide, full-height and source-edge boxes with zoom on and off; a box that fits stays inside `[200 − 1, 520 + 1]` in x and `y ≥ 64 − 1`. With `--center-person` a centred box stays inside `[200, 520]` and a tall box may reach the top margin.
+
+Model and visual checks: real portrait runs of the owner's clips, reviewed for column legibility over sky and snow and overlap with the skier, and measured for black padding. Evidence is recorded in [verification-matrix.md](verification-matrix.md) under PNL-01.

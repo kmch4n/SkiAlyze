@@ -104,7 +104,7 @@ Ultralytics の 2D 姿勢推定モデルであり、SAM 3D Body 移行前に Ski
 
 ## 既知の制約
 
-- YOLO11 と YOLO26 は COCO-17 トポロジのため足首角度を出せない（info panel は `N/A`）。
+- YOLO11 と YOLO26 は COCO-17 トポロジのため足首角度を出せない（info panel は `N/A`、縦動画の左の列では `Ankle flex` の行を出さない）。
 - `sam3d` は CUDA 必須。`SKISENSE_DEVICE` が CUDA に解決されない環境で `sam3d` を
   選ぶと、バックエンド構築時に `RuntimeError` を送出する。エラーメッセージは
   `--pose-backend yolo26` への切り替えを案内する。

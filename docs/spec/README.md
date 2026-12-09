@@ -20,6 +20,7 @@ These English documents are the authoritative **description of the current syste
 | [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center contract and implementation evidence (merged in PR #44) |
 | [mobile-video-implementation-plan.md](mobile-video-implementation-plan.md) | Ordered tests, implementation record and remaining acceptance work |
 | [ski-trajectory.md](ski-trajectory.md) | Per-ski trails, lines, camera-motion segments and panoramas (`--ski-trajectory`) |
+| [edge-angle.md](edge-angle.md) | Per-leg edge-angle indicator from the shin tilt, shown in the information panel |
 | [model-comparison.md](model-comparison.md) | Comparison CLI, sampling, artifact/JSON schema, interpretation |
 | [output-and-failure-semantics.md](output-and-failure-semantics.md) | Paths, generated artifacts, error paths and resource handling |
 | [verification-matrix.md](verification-matrix.md) | Requirement identifiers, implementation owners, evidence and gaps |
