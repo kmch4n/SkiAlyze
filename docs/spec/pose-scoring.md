@@ -95,7 +95,8 @@ The returned integer is the **arithmetic mean with Python `int` truncation**. Th
   "shoulder_center": (float, float) | None,
   "hip_center": (float, float) | None,
   "torso_center": (float, float) | None,
-  "edge": {"left": float | None, "right": float | None}   # not graded
+  "edge": {"left": float | None, "right": float | None},   # not graded
+  "lean": {"inclination": float | None, "angulation": float | None}   # not graded
 }
 ```
 
@@ -103,7 +104,7 @@ The `angles` mapping stores **`0.0` for unavailable values**, so callers **must 
 
 `shoulder_center` and `hip_center` are averages of 2D ROI-pixel points, regardless of visibility; a center is `None` when one of its points is non-finite. `torso_center` is their midpoint if both shoulders and hips are visible; otherwise hip center if both hips are visible; otherwise shoulder center. It is used as a rendering/zoom target, not a biomechanical center of mass.
 
-`edge` is the per-leg edge-angle indicator of [edge-angle.md §2](edge-angle.md#2-measurement-edge-01): the unsigned 2D shin tilt from the image vertical in degrees, or `None`. It is informational only: it adds nothing to `angles` or `evaluations` and does not affect `score` or `score_version`.
+`edge` is the per-leg edge-angle indicator of [edge-angle.md §2](edge-angle.md#2-measurement-edge-01): the signed 2D shin tilt from the image vertical in degrees (positive when leaning right on screen), or `None`. `lean` holds the whole-body inclination and the angulation of [edge-angle.md §4](edge-angle.md#4-body-lean-edge-03). Both are informational only: they add nothing to `angles` or `evaluations` and do not affect `score` or `score_version`.
 
 ## 6. Model comparability and interpretation
 

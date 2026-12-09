@@ -1,8 +1,8 @@
-"""Stabilized crops for --stabilize.
+"""Stabilized crops for --stabilize, the default framing of portrait video.
 
 Specification: docs/spec/zoom-and-rendering.md §9.
 
-Contracts: STAB-01
+Contracts: STAB-01, STAB-02
 """
 import contextlib
 import io
@@ -166,6 +166,24 @@ class StabilizeOptionTest(unittest.TestCase):
         self.assert_cli_error("clip.mp4", "--stabilize", "--fast")
         self.assert_cli_error("clip.mp4", "--stabilize", "--center-person")
         self.assert_cli_error("skier.jpg", "--image", "--stabilize")
+        self.assert_cli_error("clip.mp4", "--stabilize", "--no-stabilize")
+        self.assert_cli_error("skier.jpg", "--image", "--no-stabilize")
+
+    def cli_stabilize(self, *args):
+        """The ``stabilize`` argument run.py passes to process_video."""
+        calls = []
+        with patch.object(sys, "argv", ["run.py", *args]),                 patch("src.skisense.process_video", side_effect=lambda **kw: calls.append(kw)):
+            runpy.run_path(str(ROOT / "run.py"), run_name="__main__")
+        return calls[0]["stabilize"]
+
+    def test_cli_passes_the_choice_or_none(self):
+        self.assertIsNone(self.cli_stabilize("clip.mp4", "--video-format", "portrait"))
+        self.assertTrue(self.cli_stabilize("clip.mp4", "--stabilize"))
+        self.assertFalse(self.cli_stabilize("clip.mp4", "--video-format", "portrait",
+                                            "--no-stabilize"))
+        # Not stabilized anyway: --no-stabilize is allowed with --fast and --center-person.
+        self.assertFalse(self.cli_stabilize("clip.mp4", "--no-stabilize", "--fast"))
+        self.assertFalse(self.cli_stabilize("clip.mp4", "--no-stabilize", "--center-person"))
 
     def _run(self, zoom, **kwargs):
         harness = PipelineHarness()
@@ -180,13 +198,16 @@ class StabilizeOptionTest(unittest.TestCase):
             transforms.append(kw.get("transform"))
             return real(*args, **kw)
 
+        kwargs.setdefault("stabilize", True)
+        if backend is not None and kwargs.get("fast_mode"):
+            backend = FakeBackend(
+                estimate_full_frame=lambda _f: [coco_pose(box, {"score": 10})])
         with harness.video(
             backend, frame_count=12, detections=[box], zoom=zoom, width=160, height=90,
             create_deepsort_tracker=lambda _d: FakeTracker([FakeTrack(1, box)]),
             draw_info_panel=lambda *_a, **_k: None, render_normal_frame=render,
         ):
-            video_module.process_video(video_file="clip.mp4", target_mode="largest",
-                                       stabilize=True, **kwargs)
+            video_module.process_video(video_file="clip.mp4", target_mode="largest", **kwargs)
         return harness, transforms
 
     def test_portrait_run_uses_crops_inside_the_source(self):
@@ -197,6 +218,33 @@ class StabilizeOptionTest(unittest.TestCase):
             x1, y1, x2, y2 = transform.crop_xyxy
             self.assertTrue(0 <= x1 < x2 <= 160 and 0 <= y1 < y2 <= 90)
             self.assertAlmostEqual((x2 - x1) / (y2 - y1), 720 / 1280, places=6)
+
+    def test_portrait_is_stabilized_by_default(self):
+        harness, transforms = self._run(zoom=True, video_format="portrait", stabilize=None)
+        self.assertEqual(len(harness.captures), 2)
+        self.assertTrue(all(t is not None for t in transforms))
+
+    def test_no_stabilize_keeps_portrait_one_pass(self):
+        harness, transforms = self._run(zoom=True, video_format="portrait", stabilize=False)
+        self.assertEqual(len(harness.captures), 1)
+        self.assertTrue(all(t is None for t in transforms))
+
+    def test_source_video_is_not_stabilized_by_default(self):
+        harness, _ = self._run(zoom=True, stabilize=None)
+        self.assertEqual(len(harness.captures), 1)
+
+    def test_portrait_default_is_off_with_center_person_or_fast(self):
+        for option in ("center_person", "fast_mode"):
+            with self.subTest(option=option):
+                harness, _ = self._run(zoom=True, video_format="portrait", stabilize=None,
+                                       **{option: True})
+                self.assertEqual(len(harness.captures), 1)
+                self.assertTrue(any("Stabilized framing is off" in line
+                                    for line in harness.logs), harness.logs)
+
+    def test_explicit_stabilize_with_fast_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self._run(zoom=True, video_format="portrait", stabilize=True, fast_mode=True)
 
     def test_without_renderer_it_warns_and_stays_one_pass(self):
         harness, transforms = self._run(zoom=False)

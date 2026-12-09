@@ -1,8 +1,8 @@
-"""Per-leg edge-angle indicator in the pose analysis and the information panel.
+"""Per-leg edge-angle indicator and body lean in the pose analysis and the panel.
 
-Specification: docs/spec/edge-angle.md §2, §3 and §4.
+Specification: docs/spec/edge-angle.md §2, §3, §4 and §6.
 
-Contracts: EDGE-01, EDGE-02
+Contracts: EDGE-01, EDGE-02, EDGE-03
 """
 import math
 import unittest
@@ -60,8 +60,8 @@ class MeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(edge["left"], 0.0, places=6)
         self.assertAlmostEqual(edge["right"], 30.0, places=6)
         edge = _edge(left_deg=-30.0, right_deg=-12.5)
-        self.assertAlmostEqual(edge["left"], 30.0, places=6)  # unsigned
-        self.assertAlmostEqual(edge["right"], 12.5, places=6)
+        self.assertAlmostEqual(edge["left"], -30.0, places=6)  # signed: leaning left on screen
+        self.assertAlmostEqual(edge["right"], -12.5, places=6)
 
     def test_each_side_is_missing_on_its_own(self):
         edge = _edge(left_deg=20.0, right_deg=40.0, hidden=("left_knee",))
@@ -111,14 +111,68 @@ class MeasurementTest(unittest.TestCase):
     def test_scoring_is_unchanged(self):
         result = pa.analyze_ski_pose(_skier(left_deg=15.0, right_deg=35.0),
                                      SIZE, SIZE, 0.5, 0.3, topology=COCO_17)
-        with patch.object(pa, "edge_angles", return_value={"left": None, "right": None}):
+        with patch.object(pa, "edge_angles", return_value={"left": None, "right": None}),                 patch.object(pa, "body_lean",
+                             return_value={"inclination": None, "angulation": None}):
             without = pa.analyze_ski_pose(_skier(left_deg=15.0, right_deg=35.0),
                                           SIZE, SIZE, 0.5, 0.3, topology=COCO_17)
         for key in ("angles", "evaluations", "score", "score_version"):
             self.assertEqual(result[key], without[key], key)
-        self.assertNotIn("edge", result["evaluations"])
+        for key in ("edge", "lean", "inclination", "angulation"):
+            self.assertNotIn(key, result["evaluations"])
         self.assertNotIn("left_edge", result["angles"])
+        self.assertNotIn("inclination", result["angles"])
         self.assertEqual(result["score_version"], 3)
+
+
+def _toward(origin, degrees, length):
+    """The point ``length`` from ``origin``, tilted ``degrees`` right of up."""
+    a = math.radians(degrees)
+    return (origin[0] + length * math.sin(a), origin[1] - length * math.cos(a))
+
+
+def _pair(mid, half=0.1):
+    return (mid[0] - half, mid[1]), (mid[0] + half, mid[1])
+
+
+def _lean(leg_deg=0.0, torso_deg=0.0, hidden=(), hips_half=0.1):
+    """A skier whose ankle->hip midline tilts ``leg_deg`` and hip->shoulder ``torso_deg``."""
+    ankle_mid = (0.5, 0.9)
+    hip_mid = _toward(ankle_mid, leg_deg, 0.4)
+    shoulder_mid = _toward(hip_mid, torso_deg, 0.3)
+    overrides = {}
+    for joint, mid, half in (("hip", hip_mid, hips_half), ("shoulder", shoulder_mid, 0.1)):
+        overrides[f"left_{joint}"], overrides[f"right_{joint}"] = _pair(mid, half)
+    landmarks = _skier(overrides=overrides, hidden=hidden)
+    return pa.analyze_ski_pose(landmarks, SIZE, SIZE, 0.5, 0.3, topology=COCO_17)["lean"]
+
+
+class BodyLeanTest(unittest.TestCase):
+
+    def test_inclination_is_signed_by_the_screen_direction(self):
+        for degrees in (20.0, -20.0):
+            with self.subTest(degrees=degrees):
+                lean = _lean(leg_deg=degrees, torso_deg=degrees)
+                self.assertAlmostEqual(lean["inclination"], degrees, places=6)
+                self.assertAlmostEqual(lean["angulation"], 0.0, places=6)
+
+    def test_angulation_is_positive_when_the_torso_is_more_upright(self):
+        self.assertAlmostEqual(_lean(leg_deg=30.0, torso_deg=0.0)["angulation"], 30.0, places=6)
+        self.assertAlmostEqual(_lean(leg_deg=-30.0, torso_deg=0.0)["angulation"], 30.0, places=6)
+        # The torso leans further into the turn than the legs: negative.
+        self.assertAlmostEqual(_lean(leg_deg=-30.0, torso_deg=-40.0)["angulation"], -10.0, places=6)
+
+    def test_missing_midpoints(self):
+        lean = _lean(leg_deg=20.0, hidden=("left_shoulder",))
+        self.assertEqual(lean, {"inclination": None, "angulation": None})
+        lean = _lean(leg_deg=20.0, hidden=("right_hip",))
+        self.assertIsNotNone(lean["inclination"])
+        self.assertIsNone(lean["angulation"])
+        lean = _lean(leg_deg=20.0, hidden=("left_ankle",))
+        self.assertEqual(lean, {"inclination": None, "angulation": None})
+
+    def test_profile_view_clears_both(self):
+        lean = _lean(leg_deg=20.0, hips_half=0.03)
+        self.assertEqual(lean, {"inclination": None, "angulation": None})
 
 
 def _analysis(edge):
@@ -152,6 +206,10 @@ class PanelTest(unittest.TestCase):
         self.assertIn("R Edge: N/A", texts)
         self.assertLess(texts.index("R Edge: N/A"), next(i for i, t in enumerate(texts)
                                                           if t.startswith("Score")))
+        texts = self.drawn_text(main_module.draw_info_panel, (720, 1280, 3),
+                                _analysis({"left": -30.4, "right": 12.0}))
+        self.assertIn("L Edge: 30", texts)  # the magnitude, never "-30"
+        self.assertIn("R Edge: 12", texts)
 
     def test_missing_key_still_draws(self):
         # The portrait column is covered by tests/test_portrait_panel.py (PNL-01).

@@ -90,9 +90,11 @@ python run.py --target-mode largest
 # Zoom amount for one run (overrides the .env zoom settings)
 python run.py --video-format portrait --zoom-ratio 0.2 --zoom-max-scale 8
 
-# Two-pass extras: smoothed chest-centred framing and per-ski trails
+# Two-pass extras: smoothed chest-centred framing (the default for portrait
+# video; --no-stabilize turns it off) and per-ski trails
 # (docs/spec/zoom-and-rendering.md §9, docs/spec/ski-trajectory.md)
-python run.py --ski-trajectory --video-format portrait --stabilize --no-box
+python run.py --ski-trajectory --video-format portrait --no-box
+python run.py --video-format portrait --no-stabilize   # one-pass portrait
 
 # Switch pose engine for a single run (overrides SKISENSE_POSE_BACKEND)
 python run.py --pose-backend sam3d
@@ -135,7 +137,7 @@ Runtime; see `docs/pose_comparison.md`.
 - Model comparison: `src/skisense/pose_comparison.py`,
   `src/skisense/compare_rtmw3d.py`
 - Zoom / centering: `src/skisense/zoom_tracker.py`
-- Two-pass runs (`--stabilize`, `--ski-trajectory`): `src/skisense/two_pass.py`,
+- Two-pass runs (stabilized framing, the portrait default; `--ski-trajectory`): `src/skisense/two_pass.py`,
   `stabilized_framing.py`, `camera_motion.py`, `trajectory_smoothing.py`,
   `ski_tracking.py`, `ski_lines.py`
 - Environment config: `src/skisense/config.py`, `.env.example`
@@ -214,11 +216,14 @@ attached to landmarks so existing draw helpers keep working unchanged.
   transform per frame for zoomed, portrait and centered video, with a
   29-frame hold and a reset on the 30th missing frame.
 - **portrait_panel.py**: The portrait video's two information columns
-  (joint angles left; shoulder tilt and edge angle right; no score),
+  (joint angles, shoulder tilt and angulation left; turn count, edge
+  angle, inclination and edge trace right; no score),
   drawn with Pillow on the columns' pixels only. Their inner edges set
-  `video_render.PORTRAIT_SAFE_LEFT` / `PORTRAIT_SAFE_RIGHT` (200 / 520),
+  `video_render.PORTRAIT_SAFE_LEFT` / `PORTRAIT_SAFE_RIGHT` (196 / 524),
   the horizontal bounds of the portrait framing
   (`docs/spec/zoom-and-rendering.md` §11).
+- **lean_history.py**: `LeanHistory`, the per-run turn count, turn side
+  and 3 s edge trace of portrait video (`docs/spec/edge-angle.md` §5).
 - **zoom_tracker.py**: Legacy area-only zoom tracker. `process_video` no
   longer uses it (#23); it remains for compatibility. The legacy
   scale/smoothing/padding arguments are accepted but unused.

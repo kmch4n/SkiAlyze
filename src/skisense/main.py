@@ -32,6 +32,7 @@ from .errors import (
 )
 from .camera_motion import CameraMotionTracker, segment_lengths
 from .pose_topology import MHR_BODY, PoseTopology
+from .lean_history import LeanHistory
 from .portrait_panel import draw_portrait_info_panel
 from .ski_tracking import SkiObserver, entry_ankles, load_ski_segmenter
 from .stabilized_framing import FramingInput, StabilizeSettings, stabilized_crops
@@ -461,17 +462,23 @@ def draw_target_overlay_with_transform(
 
 
 def _format_edge(value) -> str:
-    """Whole-degree text of one edge-angle indicator (edge-angle.md §3)."""
-    return "N/A" if value is None else f"{value:.0f}"
+    """Whole-degree magnitude of one edge-angle indicator (edge-angle.md §3)."""
+    return "N/A" if value is None else f"{abs(value):.0f}"
 
 
-def draw_info_panel(frame, analysis, portrait=False):
-    """Draw the pose analysis panel: top-left on source-size frames, a left-edge
-    column on portrait frames (zoom-and-rendering.md §11)."""
+def draw_info_panel(frame, analysis, portrait=False, history: Optional[LeanHistory] = None):
+    """Draw the pose analysis panel: top-left on source-size frames, two side
+    columns on portrait frames (zoom-and-rendering.md §11).
+
+    On portrait frames ``history`` is first updated with ``analysis``, also
+    when it is None (edge-angle.md §5).
+    """
+    if portrait and history is not None:
+        history.update(analysis)
     if analysis is None:
         return
     if portrait:
-        draw_portrait_info_panel(frame, analysis)
+        draw_portrait_info_panel(frame, analysis, history)
         return
 
     angles = analysis['angles']
@@ -957,6 +964,7 @@ def process_fast_frame(
             draw_info_panel(
                 output_frame, current_analysis,
                 portrait=video_renderer.options.format == "portrait",
+                history=video_renderer.lean_history,
             )
         return output_frame, current_analysis
     if zoom_tracker is not None:
@@ -1054,6 +1062,7 @@ def render_normal_frame(
             draw_info_panel(
                 output_frame, analysis,
                 portrait=video_renderer.options.format == "portrait",
+                history=video_renderer.lean_history,
             )
         return output_frame, analysis
     if zoom_tracker is not None:
@@ -1186,7 +1195,7 @@ def process_video(
     center_person: bool = False,
     zoom_ratio: Optional[float] = None,
     zoom_max_scale: Optional[float] = None,
-    stabilize: bool = False,
+    stabilize: Optional[bool] = None,
     overlay: OverlayOptions = DEFAULT_OVERLAY,
     ski_trajectory: bool = False,
     ski_trails: bool = True,
@@ -1210,6 +1219,8 @@ def process_video(
         zoom_ratio / zoom_max_scale: Override ``SKISENSE_ZOOM_TARGET_AREA_RATIO``
             and ``SKISENSE_ZOOM_MAX_SCALE`` for this run (CLI-03).
         stabilize: Two-pass stabilized framing (zoom-and-rendering.md §9).
+            None (the default) stabilizes portrait video without fast mode
+            and center_person (STAB-02); True and False are explicit.
         overlay: Which target overlays are drawn (OVL-01).
         ski_trajectory: Two-pass per-ski trails, JSON sidecar and panoramas
             (ski-trajectory.md); ``ski_trails`` / ``ski_lines`` /
@@ -1254,8 +1265,17 @@ def process_video(
         )
     else:
         video_renderer = None
+    if video_renderer is not None and video_format == "portrait":
+        video_renderer.lean_history = LeanHistory(fps)
     output_width = video_renderer.output_width if video_renderer else width
     output_height = video_renderer.output_height if video_renderer else height
+    if stabilize is None:
+        stabilize = video_format == "portrait" and not fast_mode and not center_person
+        if video_format == "portrait" and not stabilize:
+            log_message(
+                "Stabilized framing is off: it is not available with "
+                + ("--fast" if fast_mode else "--center-person")
+            )
     if stabilize and video_renderer is None:
         log_message(
             "Warning: --stabilize has no effect without a renderer "

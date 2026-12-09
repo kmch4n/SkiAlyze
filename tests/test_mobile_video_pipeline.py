@@ -1,6 +1,6 @@
 """CLI and video orchestration for optional portrait and centered output.
 
-Contracts: MOB-01, MOB-02, MOB-03, PNL-01
+Contracts: MOB-01, MOB-02, MOB-03, PNL-01, EDGE-04
 """
 import runpy
 import sys
@@ -12,6 +12,8 @@ import cv2
 import numpy as np
 import src.skisense as package
 
+from src.skisense import portrait_panel
+from src.skisense.lean_history import LeanHistory
 from src.skisense.video_render import VideoRenderOptions, VideoRenderer
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module
 
@@ -140,6 +142,7 @@ class MobileVideoPipelineTest(unittest.TestCase):
         for fast in (False, True):
             with self.subTest(fast=fast):
                 renderer = VideoRenderer(options, 200, 100)
+                renderer.lean_history = LeanHistory(30.0)
                 with patch.object(video_module, "draw_info_panel") as panel:
                     if fast:
                         backend = FakeBackend(estimate_full_frame=lambda _frame: [(entry, analysis)])
@@ -154,7 +157,8 @@ class MobileVideoPipelineTest(unittest.TestCase):
                         )
                 self.assertIs(result, analysis)
                 self.assertEqual(output.shape, (1280, 720, 3))
-                panel.assert_called_once_with(output, analysis, portrait=True)
+                panel.assert_called_once_with(output, analysis, portrait=True,
+                                              history=renderer.lean_history)
                 self.assertTrue(np.any(output[640, 360 - 30:360 + 30]))
 
     def test_selected_box_without_pose_still_frames_but_has_no_analysis(self):
@@ -162,13 +166,15 @@ class MobileVideoPipelineTest(unittest.TestCase):
         renderer = VideoRenderer(
             VideoRenderOptions("portrait", True, False, 0.35, 5.0), 200, 100,
         )
+        renderer.lean_history = LeanHistory(30.0)
         with patch.object(video_module, "draw_info_panel") as panel:
             output, analysis = video_module.process_normal_frame(
                 frame, [], None, 200, 100, (0, 30, 20, 40),
                 video_renderer=renderer,
             )
         self.assertIsNone(analysis)
-        panel.assert_called_once_with(output, None, portrait=True)
+        # The history still advances on frames without an analysis (EDGE-04).
+        panel.assert_called_once_with(output, None, portrait=True, history=renderer.lean_history)
         self.assertTrue(np.any(output), "selected bbox must remain visible")
 
     def test_off_frame_selected_box_cannot_produce_analysis(self):
@@ -208,9 +214,10 @@ class MobileVideoPipelineTest(unittest.TestCase):
             "score": 80,
         }
         video_module.draw_info_panel(frame, analysis, portrait=True)
-        self.assertTrue(np.any(frame[150:600, 14:188] != 100))
-        self.assertTrue(np.any(frame[150:600, 532:706] != 100))
-        self.assertTrue(np.all(frame[:, 188:532] == 100))  # two side columns (PNL-01)
+        left, right = portrait_panel.LEFT_COLUMN, portrait_panel.RIGHT_COLUMN
+        self.assertTrue(np.any(frame[100:600, left[0]:left[1]] != 100))
+        self.assertTrue(np.any(frame[100:600, right[0]:right[1]] != 100))
+        self.assertTrue(np.all(frame[:, left[1]:right[0]] == 100))  # two side columns (PNL-01)
         np.testing.assert_array_equal(frame[640, 360], [100, 100, 100])
 
     def test_landmark_and_bbox_use_the_same_output_transform(self):

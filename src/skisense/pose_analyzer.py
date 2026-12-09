@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 
-from typing import Optional
+from typing import Dict, Optional
 
 from .pose_topology import MHR_BODY, PoseTopology
 
@@ -135,51 +135,96 @@ def _point_2d(landmarks, index, width, height) -> Optional[np.ndarray]:
     return _finite_point((landmark.x * width, landmark.y * height))
 
 
-def shin_tilt(ankle, knee) -> Optional[float]:
-    """Unsigned angle of ankle->knee from the image's up direction, in degrees.
+def tilt(start, end) -> Optional[float]:
+    """Signed angle of start->end from the image's up direction, in degrees.
 
-    None when a point is missing, the shin has zero length, or the knee is
-    below the ankle (more than 90 degrees from up).
+    Positive when ``end`` is to the right of ``start`` on screen. None when a
+    point is missing, the vector has zero length, or ``end`` is below
+    ``start`` (more than 90 degrees from up).
     """
-    ankle, knee = _finite_point(ankle), _finite_point(knee)
-    if ankle is None or knee is None:
+    start, end = _finite_point(start), _finite_point(end)
+    if start is None or end is None:
         return None
-    dx, dy = knee[0] - ankle[0], knee[1] - ankle[1]
+    dx, dy = end[0] - start[0], end[1] - start[1]
     if dx == 0 and dy == 0:
         return None
-    angle = abs(math.degrees(math.atan2(dx, -dy)))
-    return angle if angle <= 90.0 else None
+    angle = math.degrees(math.atan2(dx, -dy))
+    return angle if abs(angle) <= 90.0 else None
+
+
+def shin_tilt(ankle, knee) -> Optional[float]:
+    """Signed lean of ankle->knee from the image vertical (edge-angle.md §2)."""
+    return tilt(ankle, knee)
+
+
+def _visible_points(landmarks, width, height, topology: PoseTopology,
+                    thresholds: Dict[str, float]) -> Dict[str, Optional[np.ndarray]]:
+    """2D ROI-pixel points of the named landmarks that reach their threshold."""
+    idx = topology.indices
+    points = {}
+    for name, threshold in thresholds.items():
+        i = idx[name]
+        visible = is_landmark_visible(landmarks, i, threshold)
+        points[name] = _point_2d(landmarks, i, width, height) if visible else None
+    return points
+
+
+def _profile_view(points: Dict[str, Optional[np.ndarray]]) -> bool:
+    """Hip width over mean leg length below EDGE_MIN_HIP_RATIO (edge-angle.md §2)."""
+    legs = [float(np.linalg.norm(points[f"{s}_hip"] - points[f"{s}_ankle"]))
+            for s in ("left", "right")
+            if points[f"{s}_hip"] is not None and points[f"{s}_ankle"] is not None]
+    if points["left_hip"] is None or points["right_hip"] is None or not legs:
+        return False
+    leg_length = sum(legs) / len(legs)
+    hip_width = float(np.linalg.norm(points["left_hip"] - points["right_hip"]))
+    return leg_length > 0 and hip_width / leg_length < EDGE_MIN_HIP_RATIO
+
+
+LEG_POINTS = ("left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle")
 
 
 def edge_angles(landmarks, width, height, topology: PoseTopology,
                 visibility_threshold_legs: float) -> dict:
-    """Per-leg edge-angle indicator (docs/spec/edge-angle.md §2).
+    """Per-leg signed edge-angle indicator (docs/spec/edge-angle.md §2).
 
     Always 2D, also for 3D topologies, so values stay comparable across
     backends. Not graded: it never affects the score.
     """
-    idx = topology.indices
-
-    def visible_point(name: str) -> Optional[np.ndarray]:
-        i = idx[name]
-        if not is_landmark_visible(landmarks, i, visibility_threshold_legs):
-            return None
-        return _point_2d(landmarks, i, width, height)
-
-    points = {name: visible_point(name) for name in (
-        "left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle")}
-    edge = {side: shin_tilt(points[f"{side}_ankle"], points[f"{side}_knee"])
+    points = _visible_points(landmarks, width, height, topology,
+                             {name: visibility_threshold_legs for name in LEG_POINTS})
+    if _profile_view(points):
+        return {"left": None, "right": None}
+    return {side: shin_tilt(points[f"{side}_ankle"], points[f"{side}_knee"])
             for side in ("left", "right")}
 
-    legs = [float(np.linalg.norm(points[f"{s}_hip"] - points[f"{s}_ankle"]))
-            for s in ("left", "right")
-            if points[f"{s}_hip"] is not None and points[f"{s}_ankle"] is not None]
-    if points["left_hip"] is not None and points["right_hip"] is not None and legs:
-        leg_length = sum(legs) / len(legs)
-        hip_width = float(np.linalg.norm(points["left_hip"] - points["right_hip"]))
-        if leg_length > 0 and hip_width / leg_length < EDGE_MIN_HIP_RATIO:
-            return {"left": None, "right": None}
-    return edge
+
+def _pair_midpoint(points, joint: str) -> Optional[np.ndarray]:
+    left, right = points[f"left_{joint}"], points[f"right_{joint}"]
+    if left is None or right is None:
+        return None
+    return (left + right) / 2
+
+
+def body_lean(landmarks, width, height, topology: PoseTopology,
+              visibility_threshold: float, visibility_threshold_legs: float) -> dict:
+    """Signed whole-body inclination and angulation (docs/spec/edge-angle.md §4).
+
+    2D like the edge indicator and not graded.
+    """
+    thresholds = {name: visibility_threshold_legs for name in LEG_POINTS}
+    thresholds.update(left_shoulder=visibility_threshold, right_shoulder=visibility_threshold)
+    points = _visible_points(landmarks, width, height, topology, thresholds)
+    if _profile_view(points):
+        return {"inclination": None, "angulation": None}
+    ankle, hip, shoulder = (_pair_midpoint(points, joint) for joint in ("ankle", "hip", "shoulder"))
+    inclination = tilt(ankle, shoulder) if ankle is not None and shoulder is not None else None
+    angulation = None
+    if ankle is not None and hip is not None and shoulder is not None:
+        leg, torso = tilt(ankle, hip), tilt(hip, shoulder)
+        if leg is not None and torso is not None:
+            angulation = (leg - torso) * (1.0 if leg >= 0 else -1.0)
+    return {"inclination": inclination, "angulation": angulation}
 
 
 def evaluate_knee_angle(angle):
@@ -263,7 +308,7 @@ def analyze_ski_pose(
 
     Returns:
         dict with angles / evaluations / score / shoulder_center and the
-        ungraded per-leg ``edge`` indicator
+        ungraded per-leg ``edge`` indicator and body ``lean``
     """
     if len(landmarks) < topology.num_landmarks:
         return None
@@ -411,5 +456,7 @@ def analyze_ski_pose(
     results['hip_center'] = hip_center
     results['torso_center'] = torso_center
     results['edge'] = edge_angles(landmarks, width, height, topology, visibility_threshold_legs)
+    results['lean'] = body_lean(landmarks, width, height, topology,
+                                visibility_threshold, visibility_threshold_legs)
 
     return results

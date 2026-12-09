@@ -23,8 +23,10 @@ Options:
                How large the skier appears in zoomed or portrait output:
                the target share of the output area [0.05-0.95] and the
                maximum magnification [1-20] (override .env for this run).
-    --stabilize
-               Two-pass, smoothed framing that keeps the chest centred.
+    --stabilize, --no-stabilize
+               Two-pass, smoothed framing that keeps the chest centred;
+               on by default for portrait video (not with --fast or
+               --center-person), off otherwise.
     --no-box, --no-skeleton, --no-info-panel
                Hide the target box, the skeleton or the information panel.
     --ski-trajectory
@@ -40,7 +42,7 @@ Examples:
     python run.py --pose-backend sam3d     # Video: 3D pose engine
     python run.py video.mp4 --video-format portrait --center-person
     python run.py video.mp4 --video-format portrait --zoom-ratio 0.2
-    python run.py video.mp4 --ski-trajectory --video-format portrait --stabilize --no-box
+    python run.py video.mp4 --ski-trajectory --video-format portrait --no-box
     python run.py my_ski_video.mp4         # Video: specific file
     python run.py skier.jpg --image        # Image: input/skier.jpg
 
@@ -132,12 +134,18 @@ if __name__ == "__main__":
         "--zoom-max-scale", type=_bounded_float(1.0, 20.0), default=None, metavar="S",
         help="Maximum zoom magnification, 1-20; overrides SKISENSE_ZOOM_MAX_SCALE (video only)",
     )
-    parser.add_argument(
-        "--stabilize", action="store_true",
+    stabilize = parser.add_mutually_exclusive_group()
+    stabilize.add_argument(
+        "--stabilize", dest="stabilize", action="store_const", const=True, default=None,
         help=(
             "Two-pass smoothed framing that keeps the chest centred and zooms in "
-            "rather than padding (video only; not with --fast or --center-person)"
+            "rather than padding; the default for portrait video (video only; "
+            "not with --fast or --center-person)"
         ),
+    )
+    stabilize.add_argument(
+        "--no-stabilize", dest="stabilize", action="store_const", const=False,
+        help="Keep the one-pass per-frame framing of portrait video (video only)",
     )
     parser.add_argument(
         "--no-box", action="store_true", help="Do not draw the target box (video only)",
@@ -173,7 +181,8 @@ if __name__ == "__main__":
     video_only = {
         "--zoom-ratio": args.zoom_ratio is not None,
         "--zoom-max-scale": args.zoom_max_scale is not None,
-        "--stabilize": args.stabilize,
+        "--stabilize": args.stabilize is True,
+        "--no-stabilize": args.stabilize is False,
         "--no-box": args.no_box,
         "--no-skeleton": args.no_skeleton,
         "--no-info-panel": args.no_info_panel,
@@ -199,9 +208,9 @@ if __name__ == "__main__":
                 parser.error(f"--image cannot be combined with {flag}")
     elif args.high and args.fast:
         parser.error("--high cannot be combined with --fast")
-    if args.stabilize and args.fast:
+    if args.stabilize is True and args.fast:
         parser.error("--stabilize cannot be combined with --fast")
-    if args.stabilize and args.center_person:
+    if args.stabilize is True and args.center_person:
         parser.error("--stabilize cannot be combined with --center-person")
     if args.ski_trajectory and args.fast:
         parser.error("--ski-trajectory cannot be combined with --fast")

@@ -25,11 +25,13 @@ the best-scoring frame, and per-joint readouts are written to disk.
 - **Joint-angle evaluation** — knee / hip in 2D with YOLO, or knee / hip /
   ankle in 3D with SAM 3D Body; shoulder tilt in 2D
 - **Edge-angle indicator** — `L Edge` / `R Edge` in the information panel
-  (`Edge angle`, with a tilted shin glyph per leg, in portrait video):
-  the tilt of each lower leg from the image vertical, a rough stand-in for
-  each ski's edge angle. It is not scored, assumes a level camera, and reads
-  high when the camera looks down from above
-  ([edge-angle spec](docs/spec/edge-angle.md))
+  (`Edge angle`, with a shin glyph per leg that leans the way the shin leans
+  on screen, in portrait video): the tilt of each lower leg from the image
+  vertical, a rough stand-in for each ski's edge angle. It is not scored,
+  assumes a level camera, and reads high when the camera looks down from
+  above. Portrait video also shows the whole-body inclination, the
+  angulation, a turn count with the turn's screen side and a 3-second edge
+  trace ([edge-angle spec](docs/spec/edge-angle.md))
 - **Overall score** — 0–100 over the angles that can be measured. It is
   heuristic feedback with unvalidated thresholds, not an objective
   competition, judging or certification score
@@ -47,8 +49,10 @@ the best-scoring frame, and per-joint readouts are written to disk.
   `ski_trajectory.json` plus one panorama per camera shot
   ([spec](docs/spec/ski-trajectory.md)). A visualisation of tracked image
   positions, not a measurement
-- **Stabilized framing (optional)** — `--stabilize` smooths the crop and keeps
-  the chest centred, zooming in instead of padding
+- **Stabilized framing** — smooths the crop and keeps the chest centred,
+  zooming in instead of padding. On by default for portrait video
+  (`--no-stabilize` turns it off); `--stabilize` turns it on for source-size
+  video
 
 ## Quick start
 
@@ -74,7 +78,7 @@ python run.py --pose-backend sam3d video.mp4    # optional 3D pose engine (CUDA 
 python run.py --pose-backend yolo11 video.mp4   # earlier 2D pose engine
 python run.py video.mp4 --video-format portrait --center-person  # 9:16 video, selected person centered
 python run.py video.mp4 --video-format portrait --zoom-ratio 0.2   # skier smaller in the frame
-python run.py video.mp4 --ski-trajectory --video-format portrait --stabilize --no-box
+python run.py video.mp4 --ski-trajectory --video-format portrait --no-box
 python run.py skier.jpg --image             # process a single image
 ```
 
@@ -92,8 +96,9 @@ center while that box exists; missing detections cannot be recovered by
 framing. Portrait uses 75% of the requested zoom magnification, with a minimum
 scale of 1 before fitting the person, to leave
 more space around the skier. Portrait video shows the readings in two frosted
-columns, joint angles on the left and shoulder tilt and edge angle on the
-right, without the score; the skier stays centered between them and
+columns, posture (joint angles, shoulder tilt, angulation) on the left and
+lean (turn count, edge angle, inclination, edge trace) on the right, without
+the score, kept inside Instagram Reels' side margins; the skier stays centered between them and
 target-following portrait output never adds black padding; see
 [the column contract](docs/spec/zoom-and-rendering.md#11-portrait-information-columns-pnl-01). Both options are video-only. The generated `mp4v` MP4 has no audio;
 phone playback and social-platform compatibility are not guaranteed. See
@@ -105,13 +110,13 @@ Video-only display options:
 | --- | --- |
 | `--zoom-ratio R` | Share of the output area the skier fills, 0.05–0.95 (default `SKISENSE_ZOOM_TARGET_AREA_RATIO`, 0.35) |
 | `--zoom-max-scale S` | Maximum zoom, 1–20 (default `SKISENSE_ZOOM_MAX_SCALE`, 5) |
-| `--stabilize` | Two-pass smoothed framing, chest centred, no padding; not with `--fast` or `--center-person` |
+| `--stabilize` / `--no-stabilize` | Two-pass smoothed framing, chest centred, no padding; on by default for portrait video (not with `--fast` or `--center-person`) |
 | `--no-box` / `--no-skeleton` / `--no-info-panel` | Hide the target box, skeleton or information panel |
 | `--ski-trajectory` | Two-pass per-ski trails, `ski_trajectory.json`, `ski_panorama_segNN.jpg`; not with `--fast` |
 | `--no-ski-trails` / `--no-ski-lines` / `--no-ski-panorama` | Switch parts of `--ski-trajectory` off |
 
-`--stabilize` and `--ski-trajectory` decode the video twice (analysis, then
-rendering). `--ski-trajectory` also downloads and runs the `yolo26x-seg.pt`
+Stabilized framing and `--ski-trajectory` decode the video twice (analysis,
+then rendering), so portrait runs take longer than source-size runs. `--ski-trajectory` also downloads and runs the `yolo26x-seg.pt`
 segmentation model on each frame with a matched target.
 
 To compare pose models on the same skier frames, see
