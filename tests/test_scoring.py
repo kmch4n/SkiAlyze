@@ -7,8 +7,8 @@ Contracts: SCORE-01, SCORE-03
 import math
 import unittest
 
-from src.skisense import pose_analyzer as pa
-from src.skisense.pose_topology import COCO_17, MHR_BODY
+from src.skialyze import pose_analyzer as pa
+from src.skialyze.pose_topology import COCO_17, MHR_BODY
 
 NAN, INF = float("nan"), float("inf")
 METRICS = ("left_knee", "right_knee", "left_hip", "right_hip",

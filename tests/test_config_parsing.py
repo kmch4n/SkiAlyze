@@ -14,16 +14,17 @@ from unittest.mock import patch
 
 from tests.fakes import FakeBackend, PipelineHarness, image_module, video_module
 
-config = importlib.import_module("src.skisense.config")
-comparison_module = importlib.import_module("src.skisense.pose_comparison")
+config = importlib.import_module("src.skialyze.config")
+comparison_module = importlib.import_module("src.skialyze.pose_comparison")
 
-KEY = "SKISENSE_TEST_VALUE"
-WARNING = "SKISENSE_DEVICE='gpu' is not one of auto, mps, cuda, cpu; using default auto"
+KEY = "SKIALYZE_TEST_VALUE"
+WARNING = "SKIALYZE_DEVICE='gpu' is not one of auto, mps, cuda, cpu; using default auto"
 
 
 def _environ(values: Dict[str, str]) -> Dict[str, str]:
-    """Return the process environment without any ``SKISENSE_`` key, plus ``values``."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("SKISENSE_")}
+    """Return the process environment without any ``SKIALYZE_`` key, plus ``values``."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("SKIALYZE_", "SKISENSE_"))}
     env.update(values)
     return env
 
@@ -161,10 +162,10 @@ class ModuleSettingsTest(unittest.TestCase):
 
     def test_mis_cased_enum_values_are_honored(self):
         cfg = self._load(
-            SKISENSE_DEVICE="CUDA",
-            SKISENSE_TARGET_SELECTION_MODE=" Largest ",
-            SKISENSE_POSE_BACKEND="SAM3D",
-            SKISENSE_SAM3D_HF_REPO="facebook/SAM-3D-Body-vith",
+            SKIALYZE_DEVICE="CUDA",
+            SKIALYZE_TARGET_SELECTION_MODE=" Largest ",
+            SKIALYZE_POSE_BACKEND="SAM3D",
+            SKIALYZE_SAM3D_HF_REPO="facebook/SAM-3D-Body-vith",
         )
         self.assertEqual(cfg.DEVICE_PREFERENCE, "cuda")
         self.assertEqual(cfg.TARGET_SELECTION_MODE, "largest")
@@ -174,14 +175,14 @@ class ModuleSettingsTest(unittest.TestCase):
 
     def test_invalid_values_use_defaults_and_warn_in_parse_order(self):
         cfg = self._load(
-            SKISENSE_ZOOM_ENABLED="ture",
-            SKISENSE_POSE_BACKEND="sam3",
-            SKISENSE_DEVICE="gpu",
-            SKISENSE_DEEPSORT_MAX_AGE="0",
-            SKISENSE_YOLO_CONFIDENCE="nan",
-            SKISENSE_ROI_PADDING="2",
-            SKISENSE_TARGET_COAST_FRAMES="-1",
-            SKISENSE_LONGEST_MIN_HEIGHT_RATIO="inf",
+            SKIALYZE_ZOOM_ENABLED="ture",
+            SKIALYZE_POSE_BACKEND="sam3",
+            SKIALYZE_DEVICE="gpu",
+            SKIALYZE_DEEPSORT_MAX_AGE="0",
+            SKIALYZE_YOLO_CONFIDENCE="nan",
+            SKIALYZE_ROI_PADDING="2",
+            SKIALYZE_TARGET_COAST_FRAMES="-1",
+            SKIALYZE_LONGEST_MIN_HEIGHT_RATIO="inf",
         )
         self.assertIs(cfg.ZOOM_ENABLED, True)
         self.assertEqual(cfg.POSE_BACKEND, "yolo26")
@@ -193,22 +194,22 @@ class ModuleSettingsTest(unittest.TestCase):
         self.assertEqual(cfg.LONGEST_MIN_HEIGHT_RATIO, 0.05)
         keys = [warning.split("=", 1)[0] for warning in cfg.CONFIG_WARNINGS]
         self.assertEqual(keys, [
-            "SKISENSE_DEVICE",
-            "SKISENSE_YOLO_CONFIDENCE",
-            "SKISENSE_DEEPSORT_MAX_AGE",
-            "SKISENSE_TARGET_COAST_FRAMES",
-            "SKISENSE_LONGEST_MIN_HEIGHT_RATIO",
-            "SKISENSE_ROI_PADDING",
-            "SKISENSE_POSE_BACKEND",
-            "SKISENSE_ZOOM_ENABLED",
+            "SKIALYZE_DEVICE",
+            "SKIALYZE_YOLO_CONFIDENCE",
+            "SKIALYZE_DEEPSORT_MAX_AGE",
+            "SKIALYZE_TARGET_COAST_FRAMES",
+            "SKIALYZE_LONGEST_MIN_HEIGHT_RATIO",
+            "SKIALYZE_ROI_PADDING",
+            "SKIALYZE_POSE_BACKEND",
+            "SKIALYZE_ZOOM_ENABLED",
         ])
         # It stays a warning here; using it is an error (tests/test_backend_config_error.py).
         self.assertEqual(cfg.POSE_BACKEND, "yolo26")
         self.assertIsNotNone(cfg.POSE_BACKEND_ERROR)
 
     def test_empty_values_are_treated_as_unset(self):
-        cfg = self._load(SKISENSE_DEBUG="", SKISENSE_ZOOM_ENABLED="  ",
-                         SKISENSE_DEVICE="", SKISENSE_YOLO_POSE_MODEL="")
+        cfg = self._load(SKIALYZE_DEBUG="", SKIALYZE_ZOOM_ENABLED="  ",
+                         SKIALYZE_DEVICE="", SKIALYZE_YOLO_POSE_MODEL="")
         self.assertIs(cfg.DEBUG, False)
         self.assertIs(cfg.ZOOM_ENABLED, True)
         self.assertEqual(cfg.DEVICE_PREFERENCE, "auto")
@@ -216,7 +217,7 @@ class ModuleSettingsTest(unittest.TestCase):
         self.assertEqual(cfg.CONFIG_WARNINGS, [])
 
     def test_explicit_false_spellings_disable_booleans(self):
-        cfg = self._load(SKISENSE_ZOOM_ENABLED="OFF", SKISENSE_DEBUG="no")
+        cfg = self._load(SKIALYZE_ZOOM_ENABLED="OFF", SKIALYZE_DEBUG="no")
         self.assertIs(cfg.ZOOM_ENABLED, False)
         self.assertIs(cfg.DEBUG, False)
         self.assertEqual(cfg.CONFIG_WARNINGS, [])

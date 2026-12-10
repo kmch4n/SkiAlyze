@@ -1,8 +1,6 @@
 # Pose Estimation Backends
 
-**English** | [日本語](pose_backends_ja.md)
-
-SkiSense supports three pose estimation engines in regular runs. `yolo26`
+SkiAlyze supports three pose estimation engines in regular runs. `yolo26`
 is the default: its public weights run on CPU, MPS, or CUDA without a gated
 model account. `yolo11` preserves the earlier 2D pipeline, while `sam3d`
 provides 3D body and foot landmarks.
@@ -19,14 +17,14 @@ python run.py --pose-backend yolo26 skier.jpg --image
 **Persistent default — `.env`:**
 
 ```bash
-SKISENSE_POSE_BACKEND=yolo26   # change to yolo11 or sam3d when needed
+SKIALYZE_POSE_BACKEND=yolo26   # change to yolo11 or sam3d when needed
 ```
 
-Resolution order is `--pose-backend` → `SKISENSE_POSE_BACKEND` → `yolo26`.
+Resolution order is `--pose-backend` → `SKIALYZE_POSE_BACKEND` → `yolo26`.
 The selected engine is echoed on the `- Pose:` line of the startup banner,
 so you can confirm which one is active before a long run.
 
-In **normal video mode**, YOLOv8x detection and Deep SORT-based target selection are available, while the selected backend estimates each person's pose. In `--fast` mode, YOLO pose backends localize multiple persons themselves. SAM3D has no person detector in that mode: it runs as a **single-person whole-image mode**, takes the drawn bbox from the estimated keypoints, and logs a warning that multi-person scenes are unsupported. Use it only for clips with one skier, and use normal mode for scenes with several people ([#16](https://github.com/kmch4n/SkiSense/issues/16), [video-processing spec §5.1](spec/video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)). The `--high` flag is deprecated and has no effect; it only logs a warning ([#4](https://github.com/kmch4n/SkiSense/issues/4)). `--target-mode` selects the same person whether zoom is on or off ([#15](https://github.com/kmch4n/SkiSense/issues/15)). Each backend declares its topology in `pose_topology.py`.
+In **normal video mode**, YOLOv8x detection and Deep SORT-based target selection are available, while the selected backend estimates each person's pose. In `--fast` mode, YOLO pose backends localize multiple persons themselves. SAM3D has no person detector in that mode: it runs as a **single-person whole-image mode**, takes the drawn bbox from the estimated keypoints, and logs a warning that multi-person scenes are unsupported. Use it only for clips with one skier, and use normal mode for scenes with several people ([#16](https://github.com/kmch4n/SkiAlyze/issues/16), [video-processing spec §5.1](spec/video-processing.md#51-full-frame-strategy-and-the-sam3d-single-person-whole-image-mode-vid-04)). The `--high` flag is deprecated and has no effect; it only logs a warning ([#4](https://github.com/kmch4n/SkiAlyze/issues/4)). `--target-mode` selects the same person whether zoom is on or off ([#15](https://github.com/kmch4n/SkiAlyze/issues/15)). Each backend declares its topology in `pose_topology.py`.
 
 ## Comparison
 
@@ -50,7 +48,7 @@ with [`compare.py`](pose_comparison.md) before changing a workflow.
 ## YOLO26-Pose (`yolo26`)
 
 The default regular-run model uses `yolo26x-pose.pt` and COCO-17 body
-landmarks. Set `SKISENSE_YOLO26_POSE_MODEL` to choose another YOLO26 pose
+landmarks. Set `SKIALYZE_YOLO26_POSE_MODEL` to choose another YOLO26 pose
 checkpoint. Ultralytics downloads the weights on first use. It shares the
 existing 2D scoring pipeline with YOLO11, including its view dependence
 and missing ankle angle. `ultralytics>=8.4.215` is required.
@@ -59,7 +57,7 @@ and missing ankle angle. `ultralytics>=8.4.215` is required.
 
 Meta's single-image 3D human mesh recovery model, released 2025-11-19. It
 uses the MHR (Momentum Human Rig) parametric model to **estimate** camera-space
-3D joint angles, not to measure ground-truth biomechanics. The SkiSense
+3D joint angles, not to measure ground-truth biomechanics. The SkiAlyze
 `MHR_BODY` topology stores the first **63** of MHR70 keypoints (including
 unused finger slots) and scores selected body/foot joints. The UI's
 "MHR-21" nickname should not be mistaken for a 21-landmark array.
@@ -73,16 +71,16 @@ unused finger slots) and scores selected body/foot joints. The UI's
   hardware and video resolution. Benchmark throughput before planning
   lengthy video processing.
 - **Settings**:
-  - `SKISENSE_SAM3D_HF_REPO`: `facebook/sam-3d-body-dinov3` (default, 840M)
+  - `SKIALYZE_SAM3D_HF_REPO`: `facebook/sam-3d-body-dinov3` (default, 840M)
     or `facebook/sam-3d-body-vith` (631M, lighter / lower VRAM)
-  - `SKISENSE_SAM3D_USE_HAND_REFINE`: hand refinement. Off by default
-    because SkiSense does not score hand joints. Actual VRAM/latency savings
+  - `SKIALYZE_SAM3D_USE_HAND_REFINE`: hand refinement. Off by default
+    because SkiAlyze does not score hand joints. Actual VRAM/latency savings
     depend on the model and host and must be benchmarked.
 - **Setup**: see [`sam3d_setup.md`](sam3d_setup.md). It explains the upstream source checkout, gated weights, and skipped detector configuration. Upstream's reference installation includes Detectron2; whether it is needed for this no-detector code path must be checked on the target platform.
 
 ## YOLO11-Pose (`yolo11`)
 
-Ultralytics' 2D pose model, and the engine SkiSense used before the SAM
+Ultralytics' 2D pose model, and the engine SkiAlyze used before the SAM
 3D Body migration. Estimates COCO-17 keypoints per ROI. It is retained
 deliberately — not deprecated — so results from the older pipeline stay
 reproducible and CUDA-less machines remain usable.
@@ -95,10 +93,10 @@ reproducible and CUDA-less machines remain usable.
   oblique viewpoints. COCO-17 has no foot landmark, so the **ankle angle
   is N/A** (excluded from the score).
 - **Settings**:
-  - `SKISENSE_YOLO_POSE_MODEL`: `yolo11x-pose.pt` (default); also n/s/m/l/x
-  - `SKISENSE_YOLO_POSE_CONFIDENCE`: YOLO-Pose **person/instance detection** confidence threshold passed to Ultralytics `conf=` (default 0.25; shared by YOLO11 and YOLO26). **Not** a per-keypoint threshold; joint visibility uses `keypoints.conf` and `SKISENSE_POSE_VISIBILITY_THRESHOLD` / `SKISENSE_POSE_VISIBILITY_THRESHOLD_LEGS`.
-  - `SKISENSE_CLAHE_ENABLED`: apply CLAHE to the ROI (default false)
-  - `SKISENSE_FLIP_TTA_ENABLED`: horizontal-flip TTA (default false; adds a second pose inference pass in ROI mode, with platform-dependent total runtime)
+  - `SKIALYZE_YOLO_POSE_MODEL`: `yolo11x-pose.pt` (default); also n/s/m/l/x
+  - `SKIALYZE_YOLO_POSE_CONFIDENCE`: YOLO-Pose **person/instance detection** confidence threshold passed to Ultralytics `conf=` (default 0.25; shared by YOLO11 and YOLO26). **Not** a per-keypoint threshold; joint visibility uses `keypoints.conf` and `SKIALYZE_POSE_VISIBILITY_THRESHOLD` / `SKIALYZE_POSE_VISIBILITY_THRESHOLD_LEGS`.
+  - `SKIALYZE_CLAHE_ENABLED`: apply CLAHE to the ROI (default false)
+  - `SKIALYZE_FLIP_TTA_ENABLED`: horizontal-flip TTA (default false; adds a second pose inference pass in ROI mode, with platform-dependent total runtime)
 
 ## Choosing a backend
 
@@ -129,12 +127,12 @@ season's clips as a set.
   the info panel shows `N/A`, and the portrait left column leaves out
   its `Ankle flex` row.
 - `sam3d` requires CUDA. Selecting `sam3d` on an environment where
-  `SKISENSE_DEVICE` does not resolve to CUDA raises a `RuntimeError` at
+  `SKIALYZE_DEVICE` does not resolve to CUDA raises a `RuntimeError` at
   backend construction, naming the `--pose-backend yolo26` alternative.
 - `sam3d` does not expose per-joint confidence, so the backend fills
   visibility with `1.0` for every joint it uses. As a consequence
-  `SKISENSE_POSE_VISIBILITY_THRESHOLD` and
-  `SKISENSE_POSE_VISIBILITY_THRESHOLD_LEGS` have no effect under `sam3d`;
+  `SKIALYZE_POSE_VISIBILITY_THRESHOLD` and
+  `SKIALYZE_POSE_VISIBILITY_THRESHOLD_LEGS` have no effect under `sam3d`;
   occluded joints are still scored from the model's estimate. Both
   settings remain effective under YOLO11 and YOLO26.
 

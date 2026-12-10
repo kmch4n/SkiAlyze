@@ -1,11 +1,11 @@
-# SkiSense Web: product requirements
+# SkiAlyze Web: product requirements
 
 **Direction: Accepted** (owner selected Web-first, 2026-11-29).
 **Broader release requirements: Proposed for review. First Windows alpha: Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md) and [outsourcing handoff](alpha-outsourcing-handoff.md).** See [staged contract acceptance](delivery-and-verification.md#contract-acceptance-by-implementation-slice). No Web functionality exists at the inspected source baseline `main@f252860` (2026-11-30).
 
 ## Purpose
 
-SkiSense is a local-first video review tool for technical skiing (kihon skiing). It helps skiers and coaches examine posture, identify frames worth discussing, and review joint-angle estimates alongside the original evidence. The footage, rather than a numerical grade, is the primary object of attention. It is neither an automated instructor nor a competition judge. A camera-plane angle is not a physical edge angle; estimated 3D joints are not motion-capture ground truth.
+SkiAlyze is a local-first video review tool for technical skiing (kihon skiing). It helps skiers and coaches examine posture, identify frames worth discussing, and review joint-angle estimates alongside the original evidence. The footage, rather than a numerical grade, is the primary object of attention. It is neither an automated instructor nor a competition judge. A camera-plane angle is not a physical edge angle; estimated 3D joints are not motion-capture ground truth.
 
 The first installation is for the repository owner on one Windows workstation with an NVIDIA GPU. The interface must require no terminal for routine use after setup. Other skiers and coaches remain a later distribution audience; development and automation users retain the CLI. This personal-use scope does not relax media integrity, local security, or reproducibility requirements.
 

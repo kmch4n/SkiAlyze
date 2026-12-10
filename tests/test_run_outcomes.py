@@ -11,8 +11,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import src.skisense as skisense_pkg
-from src.skisense import errors as skisense_errors
+import src.skialyze as skialyze_pkg
+from src.skialyze import errors as skialyze_errors
 from tests.fakes import (
     FakeBackend,
     PipelineHarness,
@@ -78,7 +78,7 @@ class VideoInputValidationTest(_HarnessTest):
             self.harness.write_stub_video("clip.mp4")
         get_backend = MagicMock(return_value=FakeBackend())
         with self.harness.video(FakeBackend(), get_backend=get_backend, **video_kwargs):
-            with self.assertRaises(skisense_errors.InputError):
+            with self.assertRaises(skialyze_errors.InputError):
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
         get_backend.assert_not_called()
@@ -110,7 +110,7 @@ class VideoRunOutcomeTest(_HarnessTest):
     def test_unsupported_fast_mode_fails_before_any_output(self):
         backend = _NoFastBackend()
         with self.harness.video(backend):
-            with self.assertRaises(skisense_errors.UnsupportedModeError):
+            with self.assertRaises(skialyze_errors.UnsupportedModeError):
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
         self.assertTrue(backend.closed)
@@ -122,7 +122,7 @@ class VideoRunOutcomeTest(_HarnessTest):
         with self.harness.video(backend) as stack:
             stack.enter_context(patch.object(
                 video_module.shutil, "copy2", side_effect=OSError("disk full")))
-            with self.assertRaises(skisense_errors.OutputError):
+            with self.assertRaises(skialyze_errors.OutputError):
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
         self.assertTrue(backend.closed)
@@ -138,7 +138,7 @@ class VideoRunOutcomeTest(_HarnessTest):
                 video_module, "write_image",
                 side_effect=lambda path, *a, **k: False if str(path).endswith("best_shot.jpg")
                 else real_write(path, *a, **k)))
-            with self.assertRaises(skisense_errors.OutputError):
+            with self.assertRaises(skialyze_errors.OutputError):
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
         self.assertTrue(backend.closed)
@@ -186,7 +186,7 @@ class VideoRunOutcomeTest(_HarnessTest):
             stack.enter_context(patch.object(video_module.cv2, "destroyAllWindows"))
             stack.enter_context(patch.object(
                 video_module.cv2, "waitKey", side_effect=[0, ord("q")]))
-            with self.assertRaises(skisense_errors.ProcessingInterrupted) as ctx:
+            with self.assertRaises(skialyze_errors.ProcessingInterrupted) as ctx:
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
             video_module.cv2.destroyAllWindows.assert_called_once()
@@ -204,7 +204,7 @@ class VideoRunOutcomeTest(_HarnessTest):
 
         backend = FakeBackend(estimate_full_frame=interrupted)
         with self.harness.video(backend, frame_count=5):
-            with self.assertRaises(skisense_errors.ProcessingInterrupted) as ctx:
+            with self.assertRaises(skialyze_errors.ProcessingInterrupted) as ctx:
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
         self._assert_interrupted(backend, ctx.exception)
@@ -474,7 +474,7 @@ class ImageRunOutcomeTest(_HarnessTest):
         for name in ("missing.jpg", "broken.jpg"):
             with self.subTest(name=name):
                 get_backend = MagicMock(return_value=FakeBackend())
-                with self.assertRaises(skisense_errors.InputError):
+                with self.assertRaises(skialyze_errors.InputError):
                     self._run(FakeBackend(), name=name, get_backend=get_backend)
                 get_backend.assert_not_called()
                 self.assertEqual(self.harness.run_dirs(), [])
@@ -486,7 +486,7 @@ class ImageRunOutcomeTest(_HarnessTest):
         writer = MagicMock(side_effect=lambda path, *a, **k: False
                            if str(path).endswith("image_pose.jpg") else real_write(path, *a, **k))
         with patch.object(image_module, "write_image", writer):
-            with self.assertRaises(skisense_errors.OutputError):
+            with self.assertRaises(skialyze_errors.OutputError):
                 self._run(backend)
         self.assertTrue(backend.closed)
         self.assertNotIn(COMPLETION_MESSAGE, self._logs())
@@ -495,7 +495,7 @@ class ImageRunOutcomeTest(_HarnessTest):
         self.harness.write_image("skier.png")
         backend = FakeBackend(estimate=_scored_pose)
         with patch.object(image_module.shutil, "copy2", side_effect=OSError("denied")):
-            with self.assertRaises(skisense_errors.OutputError):
+            with self.assertRaises(skialyze_errors.OutputError):
                 self._run(backend)
         self.assertTrue(backend.closed)
         self.assertEqual(backend.estimate_calls, [])
@@ -522,14 +522,14 @@ class RunPyExitCodeTest(unittest.TestCase):
         def _fail(**_kwargs):
             raise error
 
-        with patch.object(skisense_pkg, target, side_effect=_fail), \
+        with patch.object(skialyze_pkg, target, side_effect=_fail), \
                 patch.object(sys, "argv", ["run.py", *argv]):
             with self.assertRaises(SystemExit) as ctx:
                 runpy.run_path(str(REPO_ROOT / "run.py"), run_name="__main__")
         return ctx.exception.code
 
     def test_exit_codes(self):
-        errors = skisense_errors
+        errors = skialyze_errors
         cases = [
             (["clip.mp4"], errors.InputError("missing"), 1),
             (["clip.mp4"], errors.UnsupportedModeError("fast"), 1),
@@ -545,8 +545,8 @@ class RunPyExitCodeTest(unittest.TestCase):
                 self.assertEqual(self._exit_code(argv, error), code)
 
     def test_video_output_error_is_also_exported_from_main(self):
-        self.assertIs(video_module.VideoOutputError, skisense_errors.VideoOutputError)
-        self.assertTrue(issubclass(skisense_errors.VideoOutputError, skisense_errors.OutputError))
+        self.assertIs(video_module.VideoOutputError, skialyze_errors.VideoOutputError)
+        self.assertTrue(issubclass(skialyze_errors.VideoOutputError, skialyze_errors.OutputError))
 
 
 if __name__ == "__main__":

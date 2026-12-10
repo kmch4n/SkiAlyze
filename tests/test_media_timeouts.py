@@ -16,16 +16,16 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from src.skisense.media import (
+from src.skialyze.media import (
     ALPHA_LIMITS,
     MEDIA_TIMEOUT,
     MediaRejected,
     MediaTimeout,
 )
-from src.skisense.media import decode as decode_module
-from src.skisense.media import probe as probe_module
-from src.skisense.media.decode import decode_preparation, source_frame_pts
-from src.skisense.media.probe import FfmpegTools, resolve_tools, run_ffprobe
+from src.skialyze.media import decode as decode_module
+from src.skialyze.media import probe as probe_module
+from src.skialyze.media.decode import decode_preparation, source_frame_pts
+from src.skialyze.media.probe import FfmpegTools, resolve_tools, run_ffprobe
 from tests.test_web_media import classify, probe_json, video_stream
 
 TOOLS = FfmpegTools("ffmpeg", "ffprobe", "v", "b")

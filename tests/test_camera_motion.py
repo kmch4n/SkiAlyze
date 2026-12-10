@@ -9,7 +9,7 @@ import unittest
 import cv2
 import numpy as np
 
-from src.skisense.camera_motion import (
+from src.skialyze.camera_motion import (
     CameraMotionEstimator,
     CameraMotionTracker,
     plausible,

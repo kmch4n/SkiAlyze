@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from src.skisense.video_render import (
+from src.skialyze.video_render import (
     VideoRenderOptions,
     VideoRenderer,
     PORTRAIT_SAFE_LEFT,

@@ -7,7 +7,7 @@ Contracts: VID-02, VID-05
 import unittest
 from unittest.mock import MagicMock
 
-from src.skisense.target_selection import StickyLargestTargetSelector, usable_box
+from src.skialyze.target_selection import StickyLargestTargetSelector, usable_box
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module
 
 W, H = 640, 360

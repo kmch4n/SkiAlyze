@@ -6,12 +6,12 @@ Contracts: SCORE-02
 """
 import unittest
 
-from src.skisense.pose_analyzer import (
+from src.skialyze.pose_analyzer import (
     analyze_ski_pose,
     calculate_horizontal_angle,
     evaluate_shoulder_tilt,
 )
-from src.skisense.pose_topology import COCO_17
+from src.skialyze.pose_topology import COCO_17
 
 
 class _Landmark:

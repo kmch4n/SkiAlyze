@@ -1,12 +1,12 @@
 # Single-image processing specification
 
-**Status:** Observed as-is. **Code:** `src/skisense/image_processor.py`; shared helpers from `main.py`. **Entry:** `process_image(image_file=None, pose_backend_name=None)`.
+**Status:** Observed as-is. **Code:** `src/skialyze/image_processor.py`; shared helpers from `main.py`. **Entry:** `process_image(image_file=None, pose_backend_name=None)`.
 
 ## 1. Input and initialization
 
 1. Default filename is `image.jpg`; resolve it under repository `input/`.
 2. Resolve the device as for video and enable the CUDA cuDNN benchmark when CUDA was selected.
-3. **Accepted ([#24](https://github.com/kmch4n/SkiSense/issues/24)):** check that the image exists and that `cv2.imread` decodes it **before** constructing the backend. Either failure raises `InputError` (exit 1) without loading a model ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Then construct the chosen backend and print the device/backend banner. From here on the backend is closed in `finally`. *Observed before #24:* the backend was constructed first, and these failures returned with exit 0 without closing it.
+3. **Accepted ([#24](https://github.com/kmch4n/SkiAlyze/issues/24)):** check that the image exists and that `cv2.imread` decodes it **before** constructing the backend. Either failure raises `InputError` (exit 1) without loading a model ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Then construct the chosen backend and print the device/backend banner. From here on the backend is closed in `finally`. *Observed before #24:* the backend was constructed first, and these failures returned with exit 0 without closing it.
 4. Create a unique `output/YYYYMMDD_HHMMSS[_N]/`; copy the original input **verbatim** to `image<ext>` (source extension lower-cased, e.g. `image.png`), per [output-and-failure-semantics.md §1.1](output-and-failure-semantics.md#11-run-directories-and-source-copies-out-03).
 5. Load fixed YOLOv8x person detector and prepare its CUDA/MPS/CPU inference arguments.
 
@@ -14,13 +14,13 @@ CLI `--image` cannot be combined with `--high`, `--fast` or `--target-mode`. It 
 
 ## 2. Detection and analysis
 
-- Detect persons using the shared YOLOv8x helper with `SKISENSE_YOLO_CONFIDENCE`.
+- Detect persons using the shared YOLOv8x helper with `SKIALYZE_YOLO_CONFIDENCE`.
 - Select the single largest bbox by `w*h` (`_pick_largest_bbox`). If no detection exists, keep the input frame with no pose overlay or score.
 - If a target exists, draw its detector bbox first; call `pose_backend.estimate(frame, target_bbox)`, where the backend pads the ROI and returns normalized landmarks and an analysis.
 - On successful pose estimation, render the topology-specific skeleton and info panel. On failure, retain the detector bbox only.
 - Use identity `zoom_info = {'center': (width/2,height/2), 'scale': 1.0, 'crop': (0,0,width,height)}` so rendering helpers convert ROI points into absolute image pixels.
 
-Although `SKISENSE_ZOOM_ENABLED` is a video setting, still-image output does not use the `ZoomTracker`. ROI CLAHE and horizontal-flip TTA, when enabled, apply to YOLO pose backends in ROI mode; SAM3D ignores those settings.
+Although `SKIALYZE_ZOOM_ENABLED` is a video setting, still-image output does not use the `ZoomTracker`. ROI CLAHE and horizontal-flip TTA, when enabled, apply to YOLO pose backends in ROI mode; SAM3D ignores those settings.
 
 ## 3. Output, errors and cleanup
 

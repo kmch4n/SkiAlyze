@@ -16,13 +16,13 @@ import numpy as np
 import torch
 from deep_sort_realtime.deepsort_tracker import DeepSort
 
-from src.skisense.pose_topology import COCO_17
+from src.skialyze.pose_topology import COCO_17
 
 BBox = Tuple[int, int, int, int]
 
 # The package attribute ``main`` is the submodule; load modules explicitly.
-video_module = importlib.import_module("src.skisense.main")
-image_module = importlib.import_module("src.skisense.image_processor")
+video_module = importlib.import_module("src.skialyze.main")
+image_module = importlib.import_module("src.skialyze.image_processor")
 
 
 class FakeLandmark:
@@ -201,7 +201,7 @@ class PipelineHarness:
               width: int = 64, height: int = 48, fps: float = 10.0,
               capture_opened: bool = True,
               **overrides: Any) -> Iterator[ExitStack]:
-        """Patch ``src.skisense.main`` for one ``process_video`` call.
+        """Patch ``src.skialyze.main`` for one ``process_video`` call.
 
         Every ``cv2.VideoCapture`` call (including the ``longest`` pre-scan)
         gets a new ``FakeCapture`` appended to ``self.captures``. Deep SORT is
@@ -233,7 +233,7 @@ class PipelineHarness:
     @contextmanager
     def image(self, backend: FakeBackend, detections: Sequence[BBox] = (),
               **overrides: Any) -> Iterator[ExitStack]:
-        """Patch ``src.skisense.image_processor`` for one ``process_image`` call.
+        """Patch ``src.skialyze.image_processor`` for one ``process_image`` call.
 
         ``overrides`` replace further module attributes (for example
         ``draw_info_panel``).

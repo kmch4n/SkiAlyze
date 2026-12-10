@@ -1,6 +1,6 @@
 # Specification-first engineering and change-control protocol
 
-**Policy status: ACCEPTED.** Applies to human developers and all AI coding agents working on SkiSense. **Authority:** This document, [README.md](README.md), and [AGENTS.md](../../AGENTS.md).
+**Policy status: ACCEPTED.** Applies to human developers and all AI coding agents working on SkiAlyze. **Authority:** This document, [README.md](README.md), and [AGENTS.md](../../AGENTS.md).
 
 ## 1. Non-negotiable order
 

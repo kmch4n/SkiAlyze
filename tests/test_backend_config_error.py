@@ -1,4 +1,4 @@
-"""Invalid ``SKISENSE_POSE_BACKEND`` is an error only when it would be used (#26).
+"""Invalid ``SKIALYZE_POSE_BACKEND`` is an error only when it would be used (#26).
 
 Specification: docs/spec/cli-and-configuration.md §3.1.
 
@@ -12,16 +12,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.skisense.backends import get_backend, resolve_backend_name
-from src.skisense.errors import ConfigurationError, SkiSenseError
+from src.skialyze.backends import get_backend, resolve_backend_name
+from src.skialyze.errors import ConfigurationError, SkiAlyzeError
 from tests.fakes import FakeBackend, PipelineHarness, image_module, video_module
 
-config = importlib.import_module("src.skisense.config")
+config = importlib.import_module("src.skialyze.config")
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBLEM = "SKISENSE_POSE_BACKEND='sam3' is not one of yolo26, sam3d, yolo11"
+PROBLEM = "SKIALYZE_POSE_BACKEND='sam3' is not one of yolo26, sam3d, yolo11"
 WARNING = f"{PROBLEM}; using default yolo26"
-HINT = "fix SKISENSE_POSE_BACKEND in .env or pass --pose-backend"
+HINT = "fix SKIALYZE_POSE_BACKEND in .env or pass --pose-backend"
 ERROR_LINE = f"Error: {PROBLEM}; {HINT}"
 
 
@@ -47,7 +47,8 @@ class ConfigModuleTest(unittest.TestCase):
         self.addCleanup(restore)
 
     def _load(self, **values):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("SKISENSE_")}
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("SKIALYZE_", "SKISENSE_"))}
         env.update(values)
         with patch.dict(os.environ, env, clear=True), \
                 patch("dotenv.load_dotenv", return_value=False):
@@ -55,19 +56,19 @@ class ConfigModuleTest(unittest.TestCase):
         return config
 
     def test_invalid_value_records_error_and_keeps_default(self):
-        cfg = self._load(SKISENSE_POSE_BACKEND="sam3")
+        cfg = self._load(SKIALYZE_POSE_BACKEND="sam3")
         self.assertEqual(cfg.POSE_BACKEND, "yolo26")
         self.assertEqual(cfg.POSE_BACKEND_ERROR, PROBLEM)
         self.assertIn(WARNING, cfg.CONFIG_WARNINGS)
 
     def test_unset_blank_and_valid_values_have_no_error(self):
-        for values in ({}, {"SKISENSE_POSE_BACKEND": "  "},
-                       {"SKISENSE_POSE_BACKEND": "SAM3D"}):
+        for values in ({}, {"SKIALYZE_POSE_BACKEND": "  "},
+                       {"SKIALYZE_POSE_BACKEND": "SAM3D"}):
             with self.subTest(values=values):
                 self.assertIsNone(self._load(**values).POSE_BACKEND_ERROR)
 
     def test_other_invalid_settings_do_not_set_the_backend_error(self):
-        cfg = self._load(SKISENSE_DEVICE="gpu")
+        cfg = self._load(SKIALYZE_DEVICE="gpu")
         self.assertTrue(cfg.CONFIG_WARNINGS)
         self.assertIsNone(cfg.POSE_BACKEND_ERROR)
 
@@ -95,7 +96,7 @@ class ResolutionTest(_ConfigIsolated):
         self.assertEqual(resolve_backend_name("yolo11"), "yolo11")
 
     def test_configuration_error_is_a_reported_exit_1_failure(self):
-        self.assertTrue(issubclass(ConfigurationError, SkiSenseError))
+        self.assertTrue(issubclass(ConfigurationError, SkiAlyzeError))
         self.assertEqual(ConfigurationError.exit_code, 1)
 
 

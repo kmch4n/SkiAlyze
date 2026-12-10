@@ -1,7 +1,8 @@
-# SkiSense: canonical engineering specifications
+# SkiAlyze: canonical engineering specifications
 
 **Specification policy:** Accepted for all future repository changes.
 **Implementation baseline:** `main@f95d68c2927de3fe8af5232fdd817f4d80a9380d` (inspected 2026-11-20).
+**Rename overlay:** [ID-01](project-identity.md) updates current names as of 2026-12-10; the original baseline used the SkiSense name and `SKISENSE_` settings.
 **Evidence level:** Source-inspected; not a claim of successful model execution or scientific validation.
 
 ## Read this first
@@ -11,6 +12,7 @@ These English documents are the authoritative **description of the current syste
 | File | Responsibility |
 | --- | --- |
 | [system-overview.md](system-overview.md) | Product scope, architecture, component ownership, mode matrix, data flow |
+| [project-identity.md](project-identity.md) | SkiAlyze name, compatibility migration, English introduction, and rename acceptance (ID-01) |
 | [cli-and-configuration.md](cli-and-configuration.md) | CLI grammar, precedence, every configuration variable, device selection |
 | [video-processing.md](video-processing.md) | Standard/fast video flows, tracking, target choice, per-frame state |
 | [image-processing.md](image-processing.md) | Still-image path and differences from video |
@@ -68,7 +70,7 @@ This baseline was prepared from the tracked Python, tests, configuration, and do
 
 - Contract and module ownership: this directory.
 - Developer and AI-agent obligations: [AGENTS.md](../../AGENTS.md), which must point here.
-- User quick start: [README.md](../../README.md); historical Japanese introduction: [README_ja.md](../../README_ja.md).
+- User quick start: [README.md](../../README.md). Existing Japanese historical and operational documents remain informational, not current introductions.
 - Operational references: [pose_backends.md](../pose_backends.md), [pose_comparison.md](../pose_comparison.md), [sam3d_setup.md](../sam3d_setup.md).
 - Historical rationale and research are informational rather than authoritative specifications.
 - Actual run behavior and measurable accuracy require tests. The [verification matrix](verification-matrix.md) records the present evidence boundaries.

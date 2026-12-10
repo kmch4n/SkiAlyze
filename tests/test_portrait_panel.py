@@ -10,10 +10,10 @@ from unittest.mock import patch
 import numpy as np
 from PIL import ImageDraw
 
-from src.skisense import main as main_module
-from src.skisense import portrait_panel as panel
-from src.skisense import video_render
-from src.skisense.lean_history import LeanHistory
+from src.skialyze import main as main_module
+from src.skialyze import portrait_panel as panel
+from src.skialyze import video_render
+from src.skialyze.lean_history import LeanHistory
 
 NAMES = (
     "left_knee", "right_knee", "left_hip", "right_hip",
@@ -242,7 +242,7 @@ class PixelsTest(unittest.TestCase):
     def test_builtin_font_when_no_system_font_exists(self):
         panel._fonts.cache_clear()
         self.addCleanup(panel._fonts.cache_clear)
-        with patch.object(panel, "FONT_CANDIDATES", ("skisense-missing-font.ttf",)):
+        with patch.object(panel, "FONT_CANDIDATES", ("skialyze-missing-font.ttf",)):
             texts, frame = drawn_text(analysis(), turning_history())
             self.assertIn("Edge angle", texts)
             self.assertGreater(len(self.changed(frame)[0]), 1000)

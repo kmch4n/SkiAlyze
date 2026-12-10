@@ -1,7 +1,7 @@
 # SkiSense — プロジェクト詳細（日本語）
 
 > これは SkiSense の詳細ドキュメントである。入口は
-> [README_ja.md](../README_ja.md)（日本語）/ [README.md](../README.md)（英語）。
+> 現行の入口は [README.md](../README.md)（英語）。
 
 スキー滑走映像から滑走者の姿勢を推定・可視化し、フォームを定量的に評価するコンピュータビジョンツールである。
 
@@ -53,7 +53,7 @@ Meta SAM 3D Body により、人体メッシュと推定3D関節座標を取得�
 python run.py video.mp4
 ```
 
-高速モードでは、`--fast` を付ける。YOLO11/YOLO26は全画面の人物・キーポイント検出を実行し、複数人物の候補を返す。SAM 3D Bodyでは人物検出器を使わず、画像全体から1人を推定する単一人物モードとして動く。描画するbboxは推定したキーポイントの範囲から作り、複数人が映る場面には対応しない（[Issue #16](https://github.com/kmch4n/SkiSense/issues/16)）。両者とも毎フレームのYOLOv8x＋Deep SORT処理を省略するが、`longest`のときはズームの有無に関係なく、主対象を決めるための事前走査を行う。
+高速モードでは、`--fast` を付ける。YOLO11/YOLO26は全画面の人物・キーポイント検出を実行し、複数人物の候補を返す。SAM 3D Bodyでは人物検出器を使わず、画像全体から1人を推定する単一人物モードとして動く。描画するbboxは推定したキーポイントの範囲から作り、複数人が映る場面には対応しない（[Issue #16](https://github.com/kmch4n/SkiAlyze/issues/16)）。両者とも毎フレームのYOLOv8x＋Deep SORT処理を省略するが、`longest`のときはズームの有無に関係なく、主対象を決めるための事前走査を行う。
 
 ```bash
 python run.py --fast video.mp4
@@ -81,7 +81,7 @@ python run.py --pose-backend sam3d video.mp4
 
 ## ズーム仕様
 
-ズーム有効時は、肩中点と腰中点の中間を **胴体中心** として扱い、この点ができるだけ画面中央に来るように crop する。倍率は固定値ではなく、対象スキーヤーの bbox 面積が出力フレーム面積の約 35% になる値を基準に自動計算する。ただし、bbox 全体が出力の各辺5%の余白の内側に収まるよう倍率に上限を設け、等倍より小さくはしない（[Issue #23](https://github.com/kmch4n/SkiSense/issues/23)）。直立したスキーヤーでも頭から板まで切れずに映る。対象が画面端にいる場合は、元映像外を複製せず、crop を元フレーム内に収めて実ピクセルを優先する。
+ズーム有効時は、肩中点と腰中点の中間を **胴体中心** として扱い、この点ができるだけ画面中央に来るように crop する。倍率は固定値ではなく、対象スキーヤーの bbox 面積が出力フレーム面積の約 35% になる値を基準に自動計算する。ただし、bbox 全体が出力の各辺5%の余白の内側に収まるよう倍率に上限を設け、等倍より小さくはしない（[Issue #23](https://github.com/kmch4n/SkiAlyze/issues/23)）。直立したスキーヤーでも頭から板まで切れずに映る。対象が画面端にいる場合は、元映像外を複製せず、crop を元フレーム内に収めて実ピクセルを優先する。
 
 ```bash
 SKISENSE_ZOOM_TARGET_AREA_RATIO=0.35
@@ -89,7 +89,7 @@ SKISENSE_ZOOM_MAX_SCALE=5.0
 SKISENSE_TARGET_SELECTION_MODE=longest
 ```
 
-ズームが変えるのは切り出し範囲だけで、どの人物を選んで描画するかはズームの有無に左右されない（[Issue #15](https://github.com/kmch4n/SkiSense/issues/15)）。検出・追跡は複数人に対して行い、選択した主対象だけの bbox・骨格・スコアパネルを描画する。
+ズームが変えるのは切り出し範囲だけで、どの人物を選んで描画するかはズームの有無に左右されない（[Issue #15](https://github.com/kmch4n/SkiAlyze/issues/15)）。検出・追跡は複数人に対して行い、選択した主対象だけの bbox・骨格・スコアパネルを描画する。
 
 `SKISENSE_TARGET_SELECTION_MODE=longest`（既定）は、YOLOv8x＋Deep SORT で動画全体を事前走査し、主対象の track を決める。候補は bbox の高さの中央値がフレーム高さの5%以上の track に限り、その中で検出と対応付いたフレームが最も多いものを選ぶ。遠くに長く映り続ける見物人が選ばれるのを防ぐためである。通常モードではその track の bbox に ROI 姿勢推定結果を対応付け、`--fast` では bbox が十分に重なる全画面推論結果だけを選ぶ。
 

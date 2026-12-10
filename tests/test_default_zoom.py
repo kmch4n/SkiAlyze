@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from src.skisense import video_render, zoom_tracker
-from src.skisense.video_render import VideoRenderOptions, VideoRenderer
+from src.skialyze import video_render, zoom_tracker
+from src.skialyze.video_render import VideoRenderOptions, VideoRenderer
 from tests.fakes import FakeBackend, FakeTracker, PipelineHarness, coco_pose, video_module
 
 W, H = 1920, 1080

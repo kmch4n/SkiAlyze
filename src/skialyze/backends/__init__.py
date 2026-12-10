@@ -8,7 +8,7 @@ Exposes ``get_backend(...)`` which selects a concrete ``PoseBackend``:
   the pre-migration engine, kept as a supported fallback.
 
 Resolution order is ``get_backend(backend=...)`` (i.e. the ``run.py``
-``--pose-backend`` flag) first, then ``SKISENSE_POSE_BACKEND`` in
+``--pose-backend`` flag) first, then ``SKIALYZE_POSE_BACKEND`` in
 ``.env``, then the built-in default. An invalid ``.env`` value raises
 ``ConfigurationError`` only when no explicit backend overrides it.
 """
@@ -29,7 +29,7 @@ def env_backend_error(backend: Optional[str] = None) -> Optional[str]:
     """Return the error text when the env backend would be used but is invalid.
 
     ``None`` when an explicit backend is given (it bypasses the env value) or
-    when ``SKISENSE_POSE_BACKEND`` is unset or valid. Reads ``config`` at call
+    when ``SKIALYZE_POSE_BACKEND`` is unset or valid. Reads ``config`` at call
     time.
     """
     if backend is not None and backend.strip():
@@ -37,8 +37,9 @@ def env_backend_error(backend: Optional[str] = None) -> Optional[str]:
     error = _config.POSE_BACKEND_ERROR
     if not error:
         return None
+    setting = error.partition("=")[0]
     return (
-        f"{error}; fix SKISENSE_POSE_BACKEND in .env or pass --pose-backend"
+        f"{error}; fix {setting} in .env or pass --pose-backend"
     )
 
 
@@ -47,7 +48,7 @@ def resolve_backend_name(backend: Optional[str] = None) -> str:
 
     Args:
         backend: Explicit backend name, typically from the CLI. ``None``
-            or an empty string falls back to ``SKISENSE_POSE_BACKEND``.
+            or an empty string falls back to ``SKIALYZE_POSE_BACKEND``.
 
     Returns:
         One of ``AVAILABLE_BACKENDS``.
@@ -55,7 +56,7 @@ def resolve_backend_name(backend: Optional[str] = None) -> str:
     Raises:
         ValueError: If ``backend`` is not a known backend name.
         ConfigurationError: If no explicit backend is given and
-            ``SKISENSE_POSE_BACKEND`` is set to an unknown value.
+            ``SKIALYZE_POSE_BACKEND`` is set to an unknown value.
     """
     if backend is None or not backend.strip():
         message = env_backend_error(backend)
@@ -91,7 +92,7 @@ def get_backend(
         use_gpu: True when CUDA or MPS is active.
         device_str: ``"cuda"``, ``"mps"``, or ``"cpu"``. SAM 3D Body
             requires ``"cuda"`` and raises otherwise.
-        backend: Explicit backend name overriding ``SKISENSE_POSE_BACKEND``.
+        backend: Explicit backend name overriding ``SKIALYZE_POSE_BACKEND``.
 
     Returns:
         An initialised ``PoseBackend`` subclass instance.

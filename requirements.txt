@@ -6,7 +6,7 @@
 # Dependencies (install after PyTorch)
 # OpenCV: install only one of opencv-python / opencv-contrib-python; both
 # provide the same cv2 package. Image files are read/written through bytes
-# (src/skisense/image_io.py), so non-ASCII paths work on 4.x and 5.x (#59).
+# (src/skialyze/image_io.py), so non-ASCII paths work on 4.x and 5.x (#59).
 opencv-python>=4.7.0.68
 numpy>=1.23.5
 deep_sort_realtime>=1.3.2

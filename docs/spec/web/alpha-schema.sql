@@ -1,4 +1,4 @@
--- SkiSense single-user Windows alpha workspace schema, version 1.
+-- SkiAlyze single-user Windows alpha workspace schema, version 1.
 -- Open only after acquiring the workspace's exclusive supervisor lock.
 -- The worker must not open this database. Application code must reject any
 -- PRAGMA user_version greater than 1 rather than trying a downgrade.

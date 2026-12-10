@@ -1,4 +1,4 @@
-"""SkiSense - Single-image pose analysis flow.
+"""SkiAlyze - Single-image pose analysis flow.
 
 Analyzes a single ski image (still frame) and saves the annotated result.
 Shares YOLO detection and drawing helpers with ``main.py`` and delegates
@@ -44,12 +44,12 @@ def process_image(
     Args:
         image_file: Image filename in input/ directory. Defaults to "image.jpg".
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
-            ``SKISENSE_POSE_BACKEND`` when given.
+            ``SKIALYZE_POSE_BACKEND`` when given.
     """
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
         log_message(f"Warning: {warning}")
-    # An invalid SKISENSE_POSE_BACKEND is an error only if it would be used.
+    # An invalid SKIALYZE_POSE_BACKEND is an error only if it would be used.
     backend_error = env_backend_error(pose_backend_name)
     if backend_error:
         log_message(f"Error: {backend_error}")

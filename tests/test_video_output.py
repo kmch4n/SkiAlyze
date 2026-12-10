@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import src.skisense as skisense_pkg
-from tests.fakes import FakeBackend, PipelineHarness, video_module as skisense_main
+import src.skialyze as skialyze_pkg
+from tests.fakes import FakeBackend, PipelineHarness, video_module as skialyze_main
 
 COMPLETION_MESSAGE = "処理が完了しました"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -53,9 +53,9 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
                                 **(extra_patches or {})) as stack:
             if writer_factory is not None:
                 stack.enter_context(patch.object(
-                    skisense_main.cv2, "VideoWriter", side_effect=writer_factory,
+                    skialyze_main.cv2, "VideoWriter", side_effect=writer_factory,
                 ))
-            skisense_main.process_video(
+            skialyze_main.process_video(
                 video_file="clip.mp4", fast_mode=fast_mode, target_mode=target_mode,
             )
 
@@ -68,7 +68,7 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
 
     def test_writer_open_failure_raises_before_inference(self):
         writer = _FakeWriter(opened=False)
-        with self.assertRaises(skisense_main.VideoOutputError):
+        with self.assertRaises(skialyze_main.VideoOutputError):
             self._run(frame_count=3, writer_factory=lambda *_a: writer)
         self.assertEqual(self.backend.full_frame_calls, 0)
         self.assertTrue(writer.released)
@@ -80,7 +80,7 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
     def test_writer_open_failure_precedes_detector_and_prescan(self):
         detector = MagicMock()
         prescan = MagicMock()
-        with self.assertRaises(skisense_main.VideoOutputError):
+        with self.assertRaises(skialyze_main.VideoOutputError):
             self._run(
                 frame_count=3,
                 writer_factory=lambda *_a: _FakeWriter(opened=False),
@@ -97,8 +97,8 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
         self._assert_released()
 
     def test_writer_failure_is_reported_even_if_cleanup_fails(self):
-        with patch.object(skisense_main.os, "rmdir", side_effect=OSError("locked")):
-            with self.assertRaises(skisense_main.VideoOutputError):
+        with patch.object(skialyze_main.os, "rmdir", side_effect=OSError("locked")):
+            with self.assertRaises(skialyze_main.VideoOutputError):
                 self._run(frame_count=3, writer_factory=lambda *_a: _FakeWriter(opened=False))
         self._assert_released()
 
@@ -115,14 +115,14 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
         self.assertTrue(any(COMPLETION_MESSAGE in line for line in self.logs))
 
     def test_zero_decoded_frames_is_a_failure(self):
-        with self.assertRaises(skisense_main.VideoOutputError):
+        with self.assertRaises(skialyze_main.VideoOutputError):
             self._run(frame_count=0)
         self._assert_released()
         self.assertNotIn(COMPLETION_MESSAGE, " ".join(self.logs))
 
     def test_opened_writer_that_leaves_no_file_is_a_failure(self):
         writer = _FakeWriter(opened=True)
-        with self.assertRaises(skisense_main.VideoOutputError):
+        with self.assertRaises(skialyze_main.VideoOutputError):
             self._run(frame_count=2, writer_factory=lambda *_a: writer)
         self.assertEqual(writer.frames_written, 2)
         self.assertTrue(writer.released)
@@ -135,9 +135,9 @@ class RunPyExitStatusTest(unittest.TestCase):
 
     def test_video_output_error_exits_with_status_one(self):
         def _fail(**_kwargs):
-            raise skisense_main.VideoOutputError("writer unavailable")
+            raise skialyze_main.VideoOutputError("writer unavailable")
 
-        with patch.object(skisense_pkg, "process_video", side_effect=_fail), \
+        with patch.object(skialyze_pkg, "process_video", side_effect=_fail), \
                 patch.object(sys, "argv", ["run.py", "clip.mp4"]):
             with self.assertRaises(SystemExit) as ctx:
                 runpy.run_path(str(REPO_ROOT / "run.py"), run_name="__main__")

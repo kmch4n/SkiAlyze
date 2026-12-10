@@ -32,7 +32,7 @@ The following illustrates the full release layout. In the pose-only alpha, the s
 
 ```text
 +----------------------------------------------------------------+
-| SkiSense / Library      Clip name · YOLO26     [Export]         |
+| SkiAlyze / Library      Clip name · YOLO26     [Export]         |
 +---------------------------------------------+------------------+
 |                                             | Frame 00:04.200  |
 |                                             | Joint angles     |

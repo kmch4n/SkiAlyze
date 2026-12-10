@@ -8,7 +8,7 @@ import unittest
 
 import numpy as np
 
-from src.skisense.errors import InputError
+from src.skialyze.errors import InputError
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, image_module
 
 SMALL = (10, 10, 20, 40)

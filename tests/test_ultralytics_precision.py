@@ -12,8 +12,8 @@ import unittest
 
 import numpy as np
 
-from src.skisense import main
-from src.skisense.backends.yolo11_backend import Yolo11Backend, _resolve_pose_device
+from src.skialyze import main
+from src.skialyze.backends.yolo11_backend import Yolo11Backend, _resolve_pose_device
 
 FRAME = np.zeros((64, 64, 3), dtype=np.uint8)
 DEPRECATED_PRECISION_ARGS = ("half", "int8")

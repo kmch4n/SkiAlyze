@@ -17,14 +17,14 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from src.skisense import pose_comparison
-from src.skisense.errors import (
+from src.skialyze import pose_comparison
+from src.skialyze.errors import (
     ComparisonInputError,
     MissingComparisonInputError,
     OutputError,
-    SkiSenseError,
+    SkiAlyzeError,
 )
-from src.skisense.pose_topology import COCO_17
+from src.skialyze.pose_topology import COCO_17
 
 ROOT = Path(__file__).resolve().parents[1]
 BBOX = (10, 10, 40, 80)
@@ -99,7 +99,7 @@ class OutcomeMappingTest(unittest.TestCase):
 
     def test_error_types_stay_compatible(self):
         self.assertTrue(issubclass(ComparisonInputError, ValueError))
-        self.assertTrue(issubclass(ComparisonInputError, SkiSenseError))
+        self.assertTrue(issubclass(ComparisonInputError, SkiAlyzeError))
         self.assertTrue(issubclass(MissingComparisonInputError, FileNotFoundError))
         self.assertTrue(issubclass(MissingComparisonInputError, ComparisonInputError))
 
@@ -168,9 +168,9 @@ class CompareFailureTest(unittest.TestCase):
                          lambda _p: capture or StubCapture(5)),
             patch.object(pose_comparison, "_make_backend",
                          lambda *a: backend or FakeBackend()),
-            patch("src.skisense.main.resolve_device", lambda pref: ("cpu", False, "cpu")),
-            patch("src.skisense.main.load_yolo_model", lambda *a: object()),
-            patch("src.skisense.main.run_yolo_detection", lambda *a: list(detections)),
+            patch("src.skialyze.main.resolve_device", lambda pref: ("cpu", False, "cpu")),
+            patch("src.skialyze.main.load_yolo_model", lambda *a: object()),
+            patch("src.skialyze.main.run_yolo_detection", lambda *a: list(detections)),
         ]
         with contextlib.ExitStack() as stack:
             for item in patches:

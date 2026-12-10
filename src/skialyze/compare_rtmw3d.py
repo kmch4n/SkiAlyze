@@ -1,7 +1,7 @@
 """Optional RTMW3D adapter for visual comparison of projected keypoints.
 
 The RTMW3D wrapper's 3D coordinate convention has not been validated for
-SkiSense's angle measurements. This adapter exposes only its 2D projection
+SkiAlyze's angle measurements. This adapter exposes only its 2D projection
 to the shared drawing contract and intentionally returns no score.
 """
 

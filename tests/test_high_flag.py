@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import src.skisense as package
+import src.skialyze as package
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module
 
 ROOT = Path(__file__).resolve().parents[1]

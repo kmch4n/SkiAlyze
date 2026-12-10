@@ -8,9 +8,9 @@ Examples:
 import argparse
 import sys
 
-from src.skisense import pose_comparison
-from src.skisense.errors import SkiSenseError
-from src.skisense.pose_comparison import AVAILABLE_MODELS
+from src.skialyze import pose_comparison
+from src.skialyze.errors import SkiAlyzeError
+from src.skialyze.pose_comparison import AVAILABLE_MODELS
 
 
 def parse_models(value: str) -> list[str]:
@@ -54,7 +54,7 @@ def main():
     try:
         result = pose_comparison.compare(args.input_file, args.models,
                                          indices=args.frames)
-    except SkiSenseError as exc:
+    except SkiAlyzeError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(exc.exit_code)
     except KeyboardInterrupt:

@@ -28,7 +28,7 @@
 
 ## Task 1: Media fixture and preparation contract
 
-**Files:** Create `src/skisense/media/probe.py`, `src/skisense/media/decode.py`, `src/skisense/media/frame_map.py`, `tests/test_web_media.py`, `tests/fixtures/web_media/README.md`; modify the affected `docs/spec/web/` contract before code if a tested FFmpeg behavior forces a change.
+**Files:** Create `src/skialyze/media/probe.py`, `src/skialyze/media/decode.py`, `src/skialyze/media/frame_map.py`, `tests/test_web_media.py`, `tests/fixtures/web_media/README.md`; modify the affected `docs/spec/web/` contract before code if a tested FFmpeg behavior forces a change.
 
 - [x] Generate small numbered MP4 fixtures for CFR 30/60, monotonic VFR, 4K short, duplicate PTS, rotation, non-SDR color, extra video/audio, truncation and a long GOP with its final frame. Commit the generator, not the media. A reversed-PTS file could not be made with the reference FFmpeg build; the validator rejects a reversed list in a deterministic test and this limitation is recorded in the fixture README.
 - [x] Test format/stream duration including longer audio, missing stream ticks despite a decimal duration, exact rational ceiling at 300 seconds, adjacent PTS intervals equal to and shorter than `1/60` second, last relative PTS beyond duration, 1-pixel edges, untagged and malformed aspect/color fields, and missing/partial `showinfo` output. VFR is never classified using average FPS.
@@ -38,16 +38,16 @@
 
 ## Task 2: Workspace, migrations and publication
 
-**Files:** Create `src/skisense/storage/workspace.py`, `src/skisense/storage/migrations/0001_alpha.sql` (copy the accepted DDL exactly), `src/skisense/storage/repository.py`, `src/skisense/storage/publication.py`, `tests/test_web_storage.py`.
+**Files:** Create `src/skialyze/storage/workspace.py`, `src/skialyze/storage/migrations/0001_alpha.sql` (copy the accepted DDL exactly), `src/skialyze/storage/repository.py`, `src/skialyze/storage/publication.py`, `tests/test_web_storage.py`.
 
 - [ ] Test a fresh database, restart, foreign keys, future `user_version` refusal, exclusive writer lock, path containment, quota, no source deletion on failed probe, and confirmation-backed tombstone cleanup of a probe-validated asset with no jobs or an invalid asset with failed/cancelled jobs. Active or succeeded dependencies return 409.
 - [ ] Import identical bytes as two assets and assert separate `(asset_id, policy_version)` preparations and paths; rerunning the same asset/policy reuses its immutable preparation.
-- [ ] Implement UUID paths under `%LOCALAPPDATA%\SkiSense`, one supervisor-owned SQLite connection, transactions, staging and immutable artifact validation.
+- [ ] Implement UUID paths under `%LOCALAPPDATA%\SkiAlyze`, one supervisor-owned SQLite connection, transactions, staging and immutable artifact validation.
 - [ ] Validate every `FrameMapRow`, `FrameIndex` byte offset, `Frame` line and `RunManifest` against the accepted schemas before success. Simulate crash before rename, after rename/before DB commit, and after commit; on restart quarantine unreferenced files and expose only committed succeeded runs.
 
 ## Task 3: Pose-only engine and worker
 
-**Files:** Create `src/skisense/engine/web_pose.py`, `src/skisense/application/worker.py`, `src/skisense/application/jobs.py`, `tests/test_web_pose.py`, `tests/test_web_jobs.py`; modify `src/skisense/backends/yolo11_backend.py` and `src/skisense/main.py` only after accepted spec and regression tests for the needed extraction/selection change.
+**Files:** Create `src/skialyze/engine/web_pose.py`, `src/skialyze/application/worker.py`, `src/skialyze/application/jobs.py`, `tests/test_web_pose.py`, `tests/test_web_jobs.py`; modify `src/skialyze/backends/yolo11_backend.py` and `src/skialyze/main.py` only after accepted spec and regression tests for the needed extraction/selection change.
 
 - [ ] Test that the pose-only path returns all 17 COCO slots without calling `analyze_ski_pose()` and with null score/metrics. Test 5% median matched-height eligibility just below/at the boundary, tiny-only clips with `no_eligible_target` and no CLI fallback, `longest_min_height_ratio=0.05` snapshot, and an equal matched-count fixture where coasting changes the #36 area/center tie-break but never enters the Web bbox map. Test off-frame clipping, same-ID return, different-ID candidate and multi-person warning. CLI #37 is closed by PR #42; the stricter Web no-coasting bbox map remains a separate acceptance requirement.
 - [ ] Override CLI `.env` values in a fixture and prove the Web worker still passes the accepted detector, Deep SORT, pose-instance, visibility and ROI values, snapshots every value in `EffectiveRequest` and the manifest, and preserves the CLI's independently configured behavior.
@@ -58,7 +58,7 @@
 
 ## Task 4: Local HTTP API and session
 
-**Files:** Create `src/skisense/web/app.py`, `src/skisense/web/routes.py`, `src/skisense/web/schemas.py`, `src/skisense/web/session.py`, `tests/test_web_api.py`, `tests/test_web_security.py`; update generated `web/src/api/types.ts` from the accepted OpenAPI schema.
+**Files:** Create `src/skialyze/web/app.py`, `src/skialyze/web/routes.py`, `src/skialyze/web/schemas.py`, `src/skialyze/web/session.py`, `tests/test_web_api.py`, `tests/test_web_security.py`; update generated `web/src/api/types.ts` from the accepted OpenAPI schema.
 
 - [ ] Test OpenAPI schema generation against [alpha-openapi.yaml](alpha-openapi.yaml), exact DTO fields/nullability, all status/error branches, idempotent create after response loss and same-key/different-body conflict.
 - [ ] Test one running plus three queued analyses, a fourth transactional admission returning 409 without a run/job, concurrent submissions for the final slot, and an identical idempotency replay while full. Assert condition-specific `retryable` and `details.reason` values.
@@ -69,7 +69,7 @@
 
 ## Task 5: Windows launcher and browser UI
 
-**Files:** Create `src/skisense/web/launcher.py`, `src/skisense/web/control_pipe.py`, `scripts/setup-web.ps1`, `scripts/stop-web.ps1`, `web/package.json`, `web/pnpm-lock.yaml`, `web/src/` views/components and `web/tests/alpha.spec.ts`; add a pinned Python Web dependency lock and a Windows quick-start section to both README language variants.
+**Files:** Create `src/skialyze/web/launcher.py`, `src/skialyze/web/control_pipe.py`, `scripts/setup-web.ps1`, `scripts/stop-web.ps1`, `web/package.json`, `web/pnpm-lock.yaml`, `web/src/` views/components and `web/tests/alpha.spec.ts`; add a pinned Python Web dependency lock and a Windows quick-start section to both README language variants.
 
 - [ ] Implement and test one source-based setup, Start/Stop shortcuts, free loopback pre-bind, visible startup errors, authenticated AF_PIPE reopen/stop control, current-user-only control-key ACL, second launch after session expiry, stop rejection while jobs are active, no runtime Node, offline launch and default workspace outside the repository/OneDrive.
 - [ ] Build Library, Import/Configure, Jobs and Review screens using `ja-JP` copy and the exact routes, tokens, layout and interaction rules in [alpha-ui-contract.md](alpha-ui-contract.md). Show target and multi-person warnings; never show numeric scoring.

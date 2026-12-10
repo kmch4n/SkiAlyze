@@ -1,30 +1,30 @@
 # Video processing specification
 
-**Status:** Observed as-is, except where a section is marked Accepted. **Code:** `src/skisense/main.py`, `zoom_tracker.py`, backend implementations. **Entry:** `process_video(video_file=None, high_precision=False, fast_mode=False, target_mode=None, pose_backend_name=None, video_format="source", center_person=False)`. `video_format` (`"source"` or `"portrait"`) and `center_person` change only the rendered canvas ([mobile-video-and-centering.md](mobile-video-and-centering.md)).
+**Status:** Observed as-is, except where a section is marked Accepted. **Code:** `src/skialyze/main.py`, `zoom_tracker.py`, backend implementations. **Entry:** `process_video(video_file=None, high_precision=False, fast_mode=False, target_mode=None, pose_backend_name=None, video_format="source", center_person=False)`. `video_format` (`"source"` or `"portrait"`) and `center_person` change only the rendered canvas ([mobile-video-and-centering.md](mobile-video-and-centering.md)).
 
 ## 1. Run initialization
 
 1. Resolve default input name `video.mp4`, then target mode from config (default `longest`); invalid programmatic target modes raise `ValueError`.
 2. Resolve CPU/MPS/CUDA preference; CUDA enables `torch.backends.cudnn.benchmark`.
-3. **Accepted ([#24](https://github.com/kmch4n/SkiSense/issues/24)):** validate the input **before** constructing the pose backend. Check that `input/<video_file>` exists, open it with OpenCV, and read FPS, width, height and total frame count. FPS must be finite and > 0, and width and height must be > 0. Any failure raises `InputError` without loading a model ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Total frame count is **not required positive**.
+3. **Accepted ([#24](https://github.com/kmch4n/SkiAlyze/issues/24)):** validate the input **before** constructing the pose backend. Check that `input/<video_file>` exists, open it with OpenCV, and read FPS, width, height and total frame count. FPS must be finite and > 0, and width and height must be > 0. Any failure raises `InputError` without loading a model ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Total frame count is **not required positive**.
 4. Construct the chosen pose backend. Backend initialization may load/download weights and can fail for inaccessible SAM3D dependencies or a non-CUDA device. In fast mode, a backend without `estimate_full_frame` raises `UnsupportedModeError` here, before any output exists.
 5. From here on, the capture, the writer, the backend and GUI windows are released in `finally` on every path (§3.2).
 
    **Observed before #24:** the backend was constructed before the input was opened, failures returned with exit status 0, and FPS was not checked for finiteness.
-6. Create a unique `output/YYYYMMDD_HHMMSS[_N]/` ([output-and-failure-semantics.md §1.1](output-and-failure-semantics.md#11-run-directories-and-source-copies-out-03)) and construct a `mp4v` `VideoWriter` for the original FPS and dimensions. **Accepted ([#17](https://github.com/kmch4n/SkiSense/issues/17)):** check `isOpened()` immediately, **before** copying the input and before any pre-scan or inference. If the writer did not open, follow the writer-failure contract in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract). Otherwise copy the input to `video<ext>` (`video.mp4` for an `.mp4` source).
+6. Create a unique `output/YYYYMMDD_HHMMSS[_N]/` ([output-and-failure-semantics.md §1.1](output-and-failure-semantics.md#11-run-directories-and-source-copies-out-03)) and construct a `mp4v` `VideoWriter` for the original FPS and dimensions. **Accepted ([#17](https://github.com/kmch4n/SkiAlyze/issues/17)):** check `isOpened()` immediately, **before** copying the input and before any pre-scan or inference. If the writer did not open, follow the writer-failure contract in [output-and-failure-semantics.md §3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract). Otherwise copy the input to `video<ext>` (`video.mp4` for an `.mp4` source).
 7. When zoom is enabled (or a portrait/center option is set), construct a `VideoRenderer` ([zoom-and-rendering.md §8](zoom-and-rendering.md#8-default-zoom-framing-zoom-01-accepted-to-be)); configure YOLO device/precision and load a person detector only when needed.
 8. When `target_mode=longest`, perform a full-video target-selection pre-scan **regardless of zoom state** (§3.1). If it finds no confirmed tracks, switch the active mode to `largest`.
 9. For normal video with active `largest` (including a failed `longest` pre-scan fallback), initialize Deep SORT for per-frame tracking regardless of zoom state. Begin the rendering loop.
 
-`high_precision=True` is deprecated and has no effect: it logs a deprecation warning, and the frame iteration, sampling, output FPS and estimation behavior are unchanged ([cli-and-configuration.md §1.1](cli-and-configuration.md#11-deprecated---high-cli-02), [#4](https://github.com/kmch4n/SkiSense/issues/4)).
+`high_precision=True` is deprecated and has no effect: it logs a deprecation warning, and the frame iteration, sampling, output FPS and estimation behavior are unchanged ([cli-and-configuration.md §1.1](cli-and-configuration.md#11-deprecated---high-cli-02), [#4](https://github.com/kmch4n/SkiAlyze/issues/4)).
 
 ## 2. YOLOv8x person detection
 
-`load_yolo_model` loads `models/yolov8x.pt` using Ultralytics YOLO. `run_yolo_detection` requests class ID 0 (person), confidence `SKISENSE_YOLO_CONFIDENCE`, CUDA half precision when applicable (`quantize=16`, [cli-and-configuration.md §5.1](cli-and-configuration.md#51-ultralytics-inference-precision-dev-02)), and returns a list of integer `(x, y, w, h)` original-frame bboxes. Width/height <= 0 detections are skipped. Input bbox coordinates are not comprehensively clipped at this stage; ROI backends clamp their padded crop.
+`load_yolo_model` loads `models/yolov8x.pt` using Ultralytics YOLO. `run_yolo_detection` requests class ID 0 (person), confidence `SKIALYZE_YOLO_CONFIDENCE`, CUDA half precision when applicable (`quantize=16`, [cli-and-configuration.md §5.1](cli-and-configuration.md#51-ultralytics-inference-precision-dev-02)), and returns a list of integer `(x, y, w, h)` original-frame bboxes. Width/height <= 0 detections are skipped. Input bbox coordinates are not comprehensively clipped at this stage; ROI backends clamp their padded crop.
 
 Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet embedding, configured `max_age`/`n_init` and CUDA embedding only on CUDA. It returns tracks with stable IDs *subject to the tracker model's behavior*, not guaranteed person identity.
 
-**Track confirmation timing (observed and accepted documentation, [#69](https://github.com/kmch4n/SkiSense/issues/69)).** The installed `deep_sort_realtime` creates a track as *tentative* with one hit and checks confirmation only on a later matched update. With `n_init >= 1`, a track becomes confirmed on its **`max(2, n_init)`-th consecutive matched frame**, so `n_init=1` and `n_init=2` behave the same. Consequences: normal-mode target selection (sticky `largest` and the `longest` pre-scan) never uses a person's first visible frame, and a one-frame normal-mode video has no confirmed track, hence no analysis and no best shot. This issue documents the existing behavior; making the first matched frame eligible would change target selection, analyzed frames and best shots and needs a separate behavior-change issue with its own acceptance criteria.
+**Track confirmation timing (observed and accepted documentation, [#69](https://github.com/kmch4n/SkiAlyze/issues/69)).** The installed `deep_sort_realtime` creates a track as *tentative* with one hit and checks confirmation only on a later matched update. With `n_init >= 1`, a track becomes confirmed on its **`max(2, n_init)`-th consecutive matched frame**, so `n_init=1` and `n_init=2` behave the same. Consequences: normal-mode target selection (sticky `largest` and the `longest` pre-scan) never uses a person's first visible frame, and a one-frame normal-mode video has no confirmed track, hence no analysis and no best shot. This issue documents the existing behavior; making the first matched frame eligible would change target selection, analyzed frames and best shots and needs a separate behavior-change issue with its own acceptance criteria.
 
 ## 3. Longest-track pre-scan
 
@@ -37,10 +37,10 @@ Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet em
 
 ### 3.0 Eligibility and ranking
 
-**Status:** Accepted ([#36](https://github.com/kmch4n/SkiSense/issues/36); owner decision: exclude tracks that are too small). `choose_longest_track` considers only **eligible** tracks: those whose median matched-frame bbox height is at least `SKISENSE_LONGEST_MIN_HEIGHT_RATIO × frame height` (default `0.05`, range [0, 1]; `0` disables the filter). Among eligible tracks it selects the max of `(frames_matched, average_area, -average_center_distance)`.
+**Status:** Accepted ([#36](https://github.com/kmch4n/SkiAlyze/issues/36); owner decision: exclude tracks that are too small). `choose_longest_track` considers only **eligible** tracks: those whose median matched-frame bbox height is at least `SKIALYZE_LONGEST_MIN_HEIGHT_RATIO × frame height` (default `0.05`, range [0, 1]; `0` disables the filter). Among eligible tracks it selects the max of `(frames_matched, average_area, -average_center_distance)`.
 
-- The selected track ID and its frame→bbox map become `TargetTrackPlan`. The map contains only the frames where the track was usable (§3.2, [#37](https://github.com/kmch4n/SkiSense/issues/37)); later predicted frames are absent, so they are missing-target frames.
-- The log names the selected track, its matched frames and its median height as a percentage of the frame height. **Accepted ([#68](https://github.com/kmch4n/SkiSense/issues/68)):** matched frames are reported as a count and percentage of the frames the pre-scan actually **decoded**, never of `CAP_PROP_FRAME_COUNT`, which may be approximate or nonpositive (§1 item 3); the percentage therefore never exceeds 100% and never divides by zero. *Observed before #68:* the denominator was `CAP_PROP_FRAME_COUNT`, so approximate or zero metadata could print more than 100% or `N/0`. The progress-bar total still uses the metadata.
+- The selected track ID and its frame→bbox map become `TargetTrackPlan`. The map contains only the frames where the track was usable (§3.2, [#37](https://github.com/kmch4n/SkiAlyze/issues/37)); later predicted frames are absent, so they are missing-target frames.
+- The log names the selected track, its matched frames and its median height as a percentage of the frame height. **Accepted ([#68](https://github.com/kmch4n/SkiAlyze/issues/68)):** matched frames are reported as a count and percentage of the frames the pre-scan actually **decoded**, never of `CAP_PROP_FRAME_COUNT`, which may be approximate or nonpositive (§1 item 3); the percentage therefore never exceeds 100% and never divides by zero. *Observed before #68:* the denominator was `CAP_PROP_FRAME_COUNT`, so approximate or zero metadata could print more than 100% or `N/0`. The progress-bar total still uses the metadata.
 - If no confirmed track exists, or none is eligible, the plan is `None`. A warning reports the tallest track's median height against the threshold, and normal/fast processing falls back to `largest`.
 - **Compatibility.** The default `longest` target can change on clips where a small, long-visible person (a bystander, a distant skier) outranked the filmed skier. Ranking now counts matched frames rather than frames that include predictions. Setting the ratio to `0` disables only the size filter, not the matched-frame ranking. Scoring semantics are unchanged.
 - **Evidence for the default.** On `IMG_4460.mp4` (720p), the long-visible bystanders measured 2.6–3.6% of the frame height, and the previously selected track had pose estimates on roughly 10% of its matched frames. The intended skier measured 11.8% and had estimates on almost every matched frame. The default `0.05` leaves a margin on both sides (about 1.4× the bystanders and 0.4× the skier). An initial `0.10` was rejected because it sat within 1.2× of the skier. On `video2.mp4` and `S1040007.MP4`, the selected tracks measured 17.1% and 24.9%.
@@ -49,11 +49,11 @@ Deep SORT receives `([x,y,w,h], 1.0, 'person')` for each bbox, uses MobileNet em
 
 The pre-scan incurs a full separate detection/tracking pass, even in fast mode and with zoom disabled.
 
-**Observed before [#15](https://github.com/kmch4n/SkiSense/issues/15) (`main@1286218` and earlier):** the pre-scan ran only if zoom was enabled, so `longest` lost its meaning with zoom disabled.
+**Observed before [#15](https://github.com/kmch4n/SkiAlyze/issues/15) (`main@1286218` and earlier):** the pre-scan ran only if zoom was enabled, so `longest` lost its meaning with zoom disabled.
 
 ### 3.1 Target selection contract
 
-**Status:** Accepted ([#15](https://github.com/kmch4n/SkiSense/issues/15)). Zoom controls only the crop. It never changes **which** person is selected, and it never suppresses that person's overlay.
+**Status:** Accepted ([#15](https://github.com/kmch4n/SkiAlyze/issues/15)). Zoom controls only the crop. It never changes **which** person is selected, and it never suppresses that person's overlay.
 
 | Active mode | Normal video | Fast video |
 | --- | --- | --- |
@@ -67,10 +67,10 @@ The pre-scan incurs a full separate detection/tracking pass, even in fast mode a
 
 ### 3.2 Usable tracks and coasting grace
 
-**Status:** Accepted ([#37](https://github.com/kmch4n/SkiSense/issues/37); owner decision: keep a lost target for a short grace period, then switch). Deep SORT keeps an unmatched track *confirmed* for up to `SKISENSE_DEEPSORT_MAX_AGE` frames and reports a Kalman-predicted box for it (`time_since_update > 0`, called *coasting*). A confirmed track is **usable** in a frame when its box, clipped to the frame, is non-empty and either:
+**Status:** Accepted ([#37](https://github.com/kmch4n/SkiAlyze/issues/37); owner decision: keep a lost target for a short grace period, then switch). Deep SORT keeps an unmatched track *confirmed* for up to `SKIALYZE_DEEPSORT_MAX_AGE` frames and reports a Kalman-predicted box for it (`time_since_update > 0`, called *coasting*). A confirmed track is **usable** in a frame when its box, clipped to the frame, is non-empty and either:
 
 - it was matched to a detection in this frame (`time_since_update == 0`); or
-- it is coasting for at most `SKISENSE_TARGET_COAST_FRAMES` frames (default `5`, integer ≥ 0; `0` means matched frames only) **and** the centre of its predicted box lies inside the frame.
+- it is coasting for at most `SKIALYZE_TARGET_COAST_FRAMES` frames (default `5`, integer ≥ 0; `0` means matched frames only) **and** the centre of its predicted box lies inside the frame.
 
 Rules:
 1. **Sticky `largest`** (`StickyLargestTargetSelector`) keeps the current track only while it is usable, and returns its **clipped** box. Otherwise it selects the largest track **matched in this frame** (by clipped area) and remembers it. If no track is matched, the result is `None` (missing target, §3.1). A coasting track is never selected as a *new* target.
@@ -82,7 +82,7 @@ Rules:
 
 ### 3.3 Selected box geometry: matched detection or prediction
 
-**Status:** Accepted ([#70](https://github.com/kmch4n/SkiSense/issues/70); owner decision, 2026-12-08). `usable_box` returns, before clipping to the frame:
+**Status:** Accepted ([#70](https://github.com/kmch4n/SkiAlyze/issues/70); owner decision, 2026-12-08). `usable_box` returns, before clipping to the frame:
 
 - on a **matched** frame (`time_since_update == 0`): that frame's original detection box, `track.to_ltrb(orig=True, orig_strict=True)`, which is the YOLOv8x box Deep SORT matched to the track;
 - on an eligible **coasting** frame (§3.2): the Kalman-predicted box, `track.to_ltrb()`, because no detection exists.
@@ -97,7 +97,7 @@ The same box is used everywhere a selected box is used: sticky `largest` selecti
 
 ### 3.4 Target-to-pose association
 
-**Status:** Accepted ([#71](https://github.com/kmch4n/SkiSense/issues/71); owner decision, 2026-12-08: resolve in favor of truthful output and target identity). Another person's pose never fills a missing selected target.
+**Status:** Accepted ([#71](https://github.com/kmch4n/SkiAlyze/issues/71); owner decision, 2026-12-08: resolve in favor of truthful output and target identity). Another person's pose never fills a missing selected target.
 
 1. **Coasting target.** When the selected target is a coasting track (§3.2) in sticky `largest`, or a frame the `longest` plan recorded from a prediction, it has no detection of its own in that frame. The frame has **no pose and no score**; its predicted box is still drawn and still drives zoom (§3.1). This applies in normal and fast mode. `TargetTrackPlan` records which planned frames were matched.
 2. **Normal mode (matched target).** The pose is the one the backend estimated **for that very detection**: the entry whose `detection_bbox`, clipped to the frame, equals the selected box (the matched original detection, §3.3). There is no IoU fallback. If that detection produced no pose, the frame has no analysis.
@@ -138,7 +138,7 @@ YOLO26/YOLO11 pose models detect people during full-frame inference. SAM3D has *
 
 ### 5.1 Full-frame strategy and the SAM3D single-person whole-image mode (VID-04)
 
-**Status:** Accepted ([#16](https://github.com/kmch4n/SkiSense/issues/16); owner-delegated decision: a deliberately constrained single-person whole-image mode, not an extra detector pass).
+**Status:** Accepted ([#16](https://github.com/kmch4n/SkiAlyze/issues/16); owner-delegated decision: a deliberately constrained single-person whole-image mode, not an extra detector pass).
 
 **Motivation.** SAM3D fast mode never had a person detector, but it reported the image bounds as the detected person box. The constrained mode keeps fast-mode cost unchanged, stops presenting image bounds as a person box, and states the single-person limit in the log.
 
@@ -152,7 +152,7 @@ YOLO26/YOLO11 pose models detect people during full-frame inference. SAM3D has *
    In fast mode, the component banner logs `  - Full-frame strategy: <full_frame_strategy>` after the `Fast mode:` line. When `full_frame_multi_person` is `False`, `process_video` logs exactly one `Warning:` line after the banner. The line names the backend, states that multi-person scenes are unsupported in fast mode, and points to normal mode (run without `--fast`) and Issue #16. A backend without these attributes (for example a test fake) logs the strategy as `unspecified` and no warning. Normal mode logs neither line.
 2. **No detector pass.** `Sam3dBackend.estimate_full_frame` calls the upstream estimator once per frame without `bboxes`, and no detector is configured. Upstream then infers from one image-sized box ([pose-backends-and-data-contracts.md §5](pose-backends-and-data-contracts.md#5-sam-3d-body-inference)). Fast-mode per-frame cost is unchanged. The `longest` pre-scan (§3) is unchanged.
 3. **Person box from keypoints.** Each entry's `bbox` and `detection_bbox` are the same box, derived from the person's projected 2D keypoints and never from the upstream box ([pose-backends-and-data-contracts.md §5.1](pose-backends-and-data-contracts.md#51-full-frame-keypoint-box-vid-04)). The entry carries `bbox_source = "keypoints"`. A person without at least 2 usable keypoints produces no entry.
-4. **Multi-person scenes are unsupported.** With one whole-image box, upstream normally estimates **one** person per frame. Other skiers are ignored, or their joints may be blended into that estimate. SkiSense does not detect, separate or reject such scenes; the warning in item 1 is the only signal. Target choice is limited accordingly:
+4. **Multi-person scenes are unsupported.** With one whole-image box, upstream normally estimates **one** person per frame. Other skiers are ignored, or their joints may be blended into that estimate. SkiAlyze does not detect, separate or reject such scenes; the warning in item 1 is the only signal. Target choice is limited accordingly:
    - `largest` picks the largest keypoint box among the people upstream returned, normally the only one.
    - `longest` matches the pre-scan plan bbox to the keypoint box with the full-frame rule of §3.4 (IoU ≥ 0.5 and a margin ≥ 0.3; before #71, exact equality or IoU > 0.05). The plan identifies the intended skier, but the estimated pose may belong to whoever dominates the image. A pose that does not overlap the planned bbox is not scored, and another person is never substituted.
 5. **Unchanged.** YOLO fast mode, normal SAM3D video, still images, `compare.py`, scoring semantics and output files are unchanged. 3D knee/hip/ankle angles do not depend on the box. 2D measurements (shoulder tilt, centers) are computed in the same full-frame pixel geometry, only re-based to the new box origin, so scores are unchanged for the same upstream output.
@@ -171,7 +171,7 @@ On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the c
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 
-**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform. Since #23, default zoomed output uses the same renderer with a scale floor of 1 and no padding. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiSense/issues/37) from `main@72ed32a`; default output keeps source dimensions and filenames.
+**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform. Since #23, default zoomed output uses the same renderer with a scale floor of 1 and no padding. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiAlyze/issues/37) from `main@72ed32a`; default output keeps source dimensions and filenames.
 
 ## 7. Mode-specific acceptance considerations
 

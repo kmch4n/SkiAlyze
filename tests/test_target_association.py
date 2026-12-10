@@ -8,8 +8,8 @@ Contracts: VID-08, OUT-02
 import unittest
 from unittest.mock import MagicMock, patch
 
-from src.skisense import errors as skisense_errors
-from src.skisense.target_selection import StickyLargestTargetSelector
+from src.skialyze import errors as skialyze_errors
+from src.skialyze.target_selection import StickyLargestTargetSelector
 from tests.fakes import FakeBackend, FakeTrack, PipelineHarness, coco_pose, video_module
 
 W, H = 640, 480
@@ -214,10 +214,10 @@ class InterruptAndOutputFailureTest(unittest.TestCase):
                 patch.object(video_module, "write_image",
                              side_effect=lambda path, *a, **k: False
                              if str(path).endswith("best_shot.jpg") else real_write(path, *a, **k)):
-            with self.assertRaises(skisense_errors.OutputError) as ctx:
+            with self.assertRaises(skialyze_errors.OutputError) as ctx:
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
-        self.assertNotIsInstance(ctx.exception, skisense_errors.ProcessingInterrupted)
+        self.assertNotIsInstance(ctx.exception, skialyze_errors.ProcessingInterrupted)
         logs = "\n".join(harness.logs)
         error_at = logs.index("Error: could not write the best shot")
         interrupted_at = logs.index("処理が中断されました")

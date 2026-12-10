@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from src.skisense.stabilized_framing import (
+from src.skialyze.stabilized_framing import (
     FramingInput,
     StabilizeSettings,
     stabilized_crops,
@@ -172,7 +172,7 @@ class StabilizeOptionTest(unittest.TestCase):
     def cli_stabilize(self, *args):
         """The ``stabilize`` argument run.py passes to process_video."""
         calls = []
-        with patch.object(sys, "argv", ["run.py", *args]),                 patch("src.skisense.process_video", side_effect=lambda **kw: calls.append(kw)):
+        with patch.object(sys, "argv", ["run.py", *args]),                 patch("src.skialyze.process_video", side_effect=lambda **kw: calls.append(kw)):
             runpy.run_path(str(ROOT / "run.py"), run_name="__main__")
         return calls[0]["stabilize"]
 

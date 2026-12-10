@@ -5,7 +5,7 @@ Each pose backend declares the landmark layout it emits, and
 instead of hard-coding indices. Two layouts ship today:
 
 - ``MHR_BODY`` — SAM 3D Body's MHR (Momentum Human Rig) keypoints.
-  SkiSense consumes the first 63 entries covering body, feet, and wrists,
+  SkiAlyze consumes the first 63 entries covering body, feet, and wrists,
   providing every joint required for ski-posture scoring (shoulders,
   hips, knees, ankles, toes) plus the elbow→wrist arm segment used by the
   rendered overlay.
@@ -68,7 +68,7 @@ COCO_17 = PoseTopology(
 # ---------------------------------------------------------------------------
 # MHR_BODY (default runtime topology, emitted by SAM 3D Body)
 # ---------------------------------------------------------------------------
-# SAM 3D Body returns the first 70 MHR keypoints. SkiSense keeps the first
+# SAM 3D Body returns the first 70 MHR keypoints. SkiAlyze keeps the first
 # 63 because wrists are at indices 41/62; entries 21–40 and 42–61 are
 # hand-finger joints, allocated as unused shims so they do not affect any
 # computation. Index layout (matches mhr70 metadata):

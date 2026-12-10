@@ -6,13 +6,13 @@ instructions here.
 
 ## Overview
 
-SkiSense is a computer-vision tool that detects and evaluates skiing
+SkiAlyze is a computer-vision tool that detects and evaluates skiing
 posture from video or still images. The current scope is posture
 visualization and quantitative feedback, not full automatic judging.
 
 The runtime stack is YOLOv8x for person detection, Deep SORT for
 tracking, and a selectable pose backend. The backend is chosen via
-`run.py --pose-backend` (per run) or `SKISENSE_POSE_BACKEND` (persistent
+`run.py --pose-backend` (per run) or `SKIALYZE_POSE_BACKEND` (persistent
 default; an unknown value is a `ConfigurationError` unless `--pose-backend` is given):
 
 - **YOLO26-Pose** (`yolo26`, default): 2D COCO-17, CPU/MPS/CUDA.
@@ -26,8 +26,8 @@ See `docs/pose_backends.md` and `docs/pose_comparison.md`.
 - Respond to the repository owner in Japanese unless the request specifies otherwise.
 - Write code, identifiers, comments, docstrings, commit messages, PR titles and PR bodies in English.
 - All files under `docs/spec/` must be **English-only**. Do not introduce translated `*_ja.md` specification duplicates.
-- `README.md` and `README_ja.md` remain English/Japanese user introductions. `docs/pose_backends.md` and `docs/pose_backends_ja.md` remain operational guides in their respective languages. `docs/project_details_ja.md` is historical background, not the normative engineering contract.
-- Maintain links from translated operational/background material to the canonical English specifications; do not maintain conflicting copied rules.
+- `README.md` is the only current user introduction and is English-only. New user-facing guidance is English. Existing `docs/pose_backends_ja.md`, `docs/pose_comparison_research_ja.md`, and `docs/project_details_ja.md` are retained as historical or translated material, not the normative engineering contract.
+- Keep existing translated material linked to the canonical English specifications where relevant; do not maintain conflicting copied rules.
 
 ## Working Mode
 
@@ -37,6 +37,19 @@ See `docs/pose_backends.md` and `docs/pose_comparison.md`.
   explicitly asks.
 - Prefer surgical edits. Do not rewrite large files unless the structure
   is genuinely being improved.
+
+## Session Continuity
+
+- The repository was renamed from SkiSense to SkiAlyze. The existing local
+  checkout may still be named `SkiSense`; its directory name is not the
+  product or package name.
+- Codex chats and Claude Code sessions are associated with local working
+  directories. Keeping this checkout path preserves discovery of earlier
+  sessions. Plan any local directory move separately; do not copy or edit
+  raw session files in the repository.
+- Use this file, `docs/spec/README.md`, and Git history for shared durable
+  project context. Session transcripts are local history, not engineering
+  specifications.
 
 ## Specification-First Development — Mandatory
 
@@ -96,7 +109,7 @@ python run.py --video-format portrait --zoom-ratio 0.2 --zoom-max-scale 8
 python run.py --ski-trajectory --video-format portrait --no-box
 python run.py --video-format portrait --no-stabilize   # one-pass portrait
 
-# Switch pose engine for a single run (overrides SKISENSE_POSE_BACKEND)
+# Switch pose engine for a single run (overrides SKIALYZE_POSE_BACKEND)
 python run.py --pose-backend sam3d
 python run.py --pose-backend yolo11 skier.jpg --image
 
@@ -128,19 +141,19 @@ Runtime; see `docs/pose_comparison.md`.
 ## Repo Map
 
 - Entry CLIs: `run.py` (analysis), `compare.py` (model comparison)
-- Package exports: `src/skisense/__init__.py`
-- Video pipeline: `src/skisense/main.py`
-- Single-image pipeline: `src/skisense/image_processor.py`
-- Pose scoring: `src/skisense/pose_analyzer.py`
-- Joint topologies: `src/skisense/pose_topology.py`
-- Pose backends: `src/skisense/backends/`
-- Model comparison: `src/skisense/pose_comparison.py`,
-  `src/skisense/compare_rtmw3d.py`
-- Zoom / centering: `src/skisense/zoom_tracker.py`
-- Two-pass runs (stabilized framing, the portrait default; `--ski-trajectory`): `src/skisense/two_pass.py`,
+- Package exports: `src/skialyze/__init__.py`
+- Video pipeline: `src/skialyze/main.py`
+- Single-image pipeline: `src/skialyze/image_processor.py`
+- Pose scoring: `src/skialyze/pose_analyzer.py`
+- Joint topologies: `src/skialyze/pose_topology.py`
+- Pose backends: `src/skialyze/backends/`
+- Model comparison: `src/skialyze/pose_comparison.py`,
+  `src/skialyze/compare_rtmw3d.py`
+- Zoom / centering: `src/skialyze/zoom_tracker.py`
+- Two-pass runs (stabilized framing, the portrait default; `--ski-trajectory`): `src/skialyze/two_pass.py`,
   `stabilized_framing.py`, `camera_motion.py`, `trajectory_smoothing.py`,
   `ski_tracking.py`, `ski_lines.py`
-- Environment config: `src/skisense/config.py`, `.env.example`
+- Environment config: `src/skialyze/config.py`, `.env.example`
 - Tests: `tests/`
 - Input / output / weights: `input/`, `output/`, `models/` (git-ignored)
 - Specification: `docs/spec/` (canonical English contract suite)
@@ -183,7 +196,7 @@ attached to landmarks so existing draw helpers keep working unchanged.
 ### Module Responsibilities
 
 - **config.py**: Loads settings from `.env` with `python-dotenv`. All
-  env vars are prefixed with `SKISENSE_`. `PROJECT_ROOT` is resolved
+  env vars are prefixed with `SKIALYZE_`. `PROJECT_ROOT` is resolved
   from the file location, so paths do not depend on the working
   directory. `AVAILABLE_POSE_BACKENDS` is the single source of truth for
   backend names.
@@ -198,7 +211,7 @@ attached to landmarks so existing draw helpers keep working unchanged.
   topology it falls back to image-plane coords.
 - **backends/**: Pose backend abstraction. `get_backend(backend=...)`
   resolves the engine in the order explicit argument (`run.py
-  --pose-backend`) → `SKISENSE_POSE_BACKEND` → `yolo26`; valid names
+  --pose-backend`) → `SKIALYZE_POSE_BACKEND` → `yolo26`; valid names
   live in `AVAILABLE_BACKENDS`. `yolo11_backend.py` wraps Ultralytics
   YOLO-Pose for both `yolo26` and `yolo11` (different checkpoints);
   `sam3d_backend.py` wraps Meta's `SAM3DBodyEstimator`. All normalise
@@ -211,7 +224,7 @@ attached to landmarks so existing draw helpers keep working unchanged.
 - **_logging.py**: Central `SuppressStderr` context manager and
   Ultralytics log-level overrides. Imported eagerly by `main.py` and
   every backend so native library noise is suppressed uniformly when
-  `SKISENSE_DEBUG=false`.
+  `SKIALYZE_DEBUG=false`.
 - **video_render.py**: `VideoRenderer` computes one source-to-output
   transform per frame for zoomed, portrait and centered video, with a
   29-frame hold and a reset on the 30th missing frame.
@@ -254,39 +267,39 @@ case-insensitive, and invalid values use the default and are collected
 in `config.CONFIG_WARNINGS`, which each run logs at start. Important
 settings:
 
-- `SKISENSE_DEBUG`: enables verbose logging and disables stderr
+- `SKIALYZE_DEBUG`: enables verbose logging and disables stderr
   suppression
-- `SKISENSE_SHOW_GUI`: enables the OpenCV preview window
-- `SKISENSE_DEVICE`: auto/mps/cuda/cpu (effectively cuda for SAM 3D Body)
-- `SKISENSE_POSE_BACKEND`: `yolo26` (default), `sam3d`, or `yolo11`.
+- `SKIALYZE_SHOW_GUI`: enables the OpenCV preview window
+- `SKIALYZE_DEVICE`: auto/mps/cuda/cpu (effectively cuda for SAM 3D Body)
+- `SKIALYZE_POSE_BACKEND`: `yolo26` (default), `sam3d`, or `yolo11`.
   Overridden per run by `run.py --pose-backend`.
-- `SKISENSE_YOLO26_POSE_MODEL` / `SKISENSE_YOLO_POSE_MODEL`: checkpoint
+- `SKIALYZE_YOLO26_POSE_MODEL` / `SKIALYZE_YOLO_POSE_MODEL`: checkpoint
   filenames for YOLO26 / YOLO11-Pose, cached under `models/`
-- `SKISENSE_SAM3D_HF_REPO`: `facebook/sam-3d-body-dinov3` (default) or
+- `SKIALYZE_SAM3D_HF_REPO`: `facebook/sam-3d-body-dinov3` (default) or
   `facebook/sam-3d-body-vith` (smaller, faster)
-- `SKISENSE_SAM3D_USE_HAND_REFINE`: enable the hand decoder pass;
-  default `false` since SkiSense does not score hands
-- `SKISENSE_YOLO_CONFIDENCE`: YOLOv8x person-detection threshold
-  (default `0.3`). `SKISENSE_YOLO_POSE_CONFIDENCE` (default `0.25`) is
+- `SKIALYZE_SAM3D_USE_HAND_REFINE`: enable the hand decoder pass;
+  default `false` since SkiAlyze does not score hands
+- `SKIALYZE_YOLO_CONFIDENCE`: YOLOv8x person-detection threshold
+  (default `0.3`). `SKIALYZE_YOLO_POSE_CONFIDENCE` (default `0.25`) is
   the separate person/instance threshold passed to YOLO-Pose as
   `conf=`; neither filters individual joints.
-- `SKISENSE_POSE_VISIBILITY_THRESHOLD`: minimum keypoint confidence for
+- `SKIALYZE_POSE_VISIBILITY_THRESHOLD`: minimum keypoint confidence for
   upper-body joints (default `0.5`). SAM 3D Body does not expose
   per-joint confidence and fills `1.0`, so this is inert under `sam3d`.
-- `SKISENSE_POSE_VISIBILITY_THRESHOLD_LEGS`: looser threshold for hip /
+- `SKIALYZE_POSE_VISIBILITY_THRESHOLD_LEGS`: looser threshold for hip /
   knee / ankle (default `0.3`). Same `sam3d` caveat.
-- `SKISENSE_ROI_PADDING`: ROI bbox expansion ratio before pose
+- `SKIALYZE_ROI_PADDING`: ROI bbox expansion ratio before pose
   estimation (default `0.3`).
-- `SKISENSE_TARGET_COAST_FRAMES`: frames a lost (coasting) Deep SORT
+- `SKIALYZE_TARGET_COAST_FRAMES`: frames a lost (coasting) Deep SORT
   track stays usable before sticky `largest` switches to a visible person
   (default `5`, `0` means matched frames only); also limits predicted
   frames in the `longest` plan.
-- `SKISENSE_LONGEST_MIN_HEIGHT_RATIO`: minimum median bbox height of a
+- `SKIALYZE_LONGEST_MIN_HEIGHT_RATIO`: minimum median bbox height of a
   `longest` candidate as a fraction of the frame height (default `0.05`,
   `0` disables); tracks below it are excluded from the pre-scan choice.
-- `SKISENSE_ZOOM_TARGET_AREA_RATIO` / `SKISENSE_ZOOM_MAX_SCALE` drive the
-  dynamic zoom. `SKISENSE_ZOOM_SCALE`, `SKISENSE_ZOOM_SMOOTHING`, and
-  `SKISENSE_ZOOM_PADDING` are accepted for compatibility but unused.
+- `SKIALYZE_ZOOM_TARGET_AREA_RATIO` / `SKIALYZE_ZOOM_MAX_SCALE` drive the
+  dynamic zoom. `SKIALYZE_ZOOM_SCALE`, `SKIALYZE_ZOOM_SMOOTHING`, and
+  `SKIALYZE_ZOOM_PADDING` are accepted for compatibility but unused.
 
 ### Model Weights
 
@@ -327,9 +340,9 @@ The current as-is behavior and pending validation are described in
 `docs/spec/output-and-failure-semantics.md`, and
 `docs/spec/verification-matrix.md`.
 
-- `--high` is deprecated and has no effect; it only logs a warning ([#4](https://github.com/kmch4n/SkiSense/issues/4), `docs/spec/cli-and-configuration.md` §1.1).
-- `--fast --pose-backend sam3d` is a deliberately constrained single-person whole-image mode: no person detector, a keypoint-derived bbox, and a logged warning that multi-person scenes are unsupported ([#16](https://github.com/kmch4n/SkiSense/issues/16), `docs/spec/video-processing.md` §5.1).
-- Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiSense/issues/18) was closed with PR #20. Verify coverage, not issue state.
+- `--high` is deprecated and has no effect; it only logs a warning ([#4](https://github.com/kmch4n/SkiAlyze/issues/4), `docs/spec/cli-and-configuration.md` §1.1).
+- `--fast --pose-backend sam3d` is a deliberately constrained single-person whole-image mode: no person detector, a keypoint-derived bbox, and a logged warning that multi-person scenes are unsupported ([#16](https://github.com/kmch4n/SkiAlyze/issues/16), `docs/spec/video-processing.md` §5.1).
+- Full scoring and behavioral integration tests remain insufficient, even though former tracking Issue [#18](https://github.com/kmch4n/SkiAlyze/issues/18) was closed with PR #20. Verify coverage, not issue state.
 
 No source inspection, static CI job or mocked unit test proves skiing-form accuracy, SAM3D Windows/CUDA installation compatibility or real-video performance.
 

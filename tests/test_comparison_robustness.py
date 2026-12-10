@@ -16,8 +16,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from src.skisense import pose_comparison
-from src.skisense.pose_topology import COCO_17
+from src.skialyze import pose_comparison
+from src.skialyze.pose_topology import COCO_17
 
 BBOX = (10, 10, 40, 80)
 
@@ -68,10 +68,10 @@ class CompareRobustnessTest(unittest.TestCase):
             patch.object(pose_comparison, "_load_samples", load_samples),
             patch.object(pose_comparison, "_make_backend",
                          lambda *a: FakeBackend()),
-            patch("src.skisense.main.resolve_device",
+            patch("src.skialyze.main.resolve_device",
                   lambda pref: ("cpu", False, "cpu")),
-            patch("src.skisense.main.load_yolo_model", load_detector),
-            patch("src.skisense.main.run_yolo_detection",
+            patch("src.skialyze.main.load_yolo_model", load_detector),
+            patch("src.skialyze.main.run_yolo_detection",
                   lambda *a: list(self.detections)),
         ]
         if write_image is not None:

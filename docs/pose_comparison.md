@@ -82,9 +82,9 @@ tracks ski tips, ski tails, or poles. See the
 [ski-specific model research](pose_comparison_research_ja.md) for datasets
 that annotate those elements.
 
-The comparator deliberately omits SkiSense's score. Different topologies and
+The comparator deliberately omits SkiAlyze's score. Different topologies and
 2D/3D coordinate systems make a shared score misleading. RTMW3D's raw 3D
 coordinates are saved for inspection, but their frame and scale are not
-validated for SkiSense joint-angle scoring. A visual match to a few frames
+validated for SkiAlyze joint-angle scoring. A visual match to a few frames
 is not an accuracy benchmark; evaluate more turns, views, occlusions, and
 skier sizes before choosing a model.

@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from src.skisense.compare_rtmw3d import Rtmw3dComparisonBackend
+from src.skialyze.compare_rtmw3d import Rtmw3dComparisonBackend
 
 
 class FakeWholebody3d:

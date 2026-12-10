@@ -18,8 +18,8 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from src.skisense.media import ALPHA_LIMITS, MediaRejected, MediaToolsUnavailable
-from src.skisense.media.decode import (
+from src.skialyze.media import ALPHA_LIMITS, MediaRejected, MediaToolsUnavailable
+from src.skialyze.media.decode import (
     _InactivityWatchdog,
     _DecodeSession,
     DECODE_POLICY_VERSION,
@@ -30,7 +30,7 @@ from src.skisense.media.decode import (
     source_frame_pts,
     validate_timeline,
 )
-from src.skisense.media.frame_map import (
+from src.skialyze.media.frame_map import (
     FRAME_MAP_FILENAME,
     FrameMapRow,
     jpeg_relpath,
@@ -38,7 +38,7 @@ from src.skisense.media.frame_map import (
     validate_frame_map,
     write_frame_map,
 )
-from src.skisense.media.probe import (
+from src.skialyze.media.probe import (
     FfmpegTools, classify_probe, copy_source_stream, probe_asset, resolve_tools,
     run_ffprobe,
 )
@@ -253,7 +253,7 @@ class ProbeEligibilityTest(unittest.TestCase):
             source = Path(directory) / "clip.mp4"
             source.write_bytes(b"source bytes for digest")
             tools = FfmpegTools("ffmpeg", "ffprobe", "version", "build")
-            with patch("src.skisense.media.probe.run_ffprobe",
+            with patch("src.skialyze.media.probe.run_ffprobe",
                        return_value=probe_json()):
                 result = probe_asset(source, tools)
             self.assertEqual(
@@ -320,7 +320,7 @@ class ProbeOutputDecodingTest(unittest.TestCase):
         payload = json.dumps(document, ensure_ascii=False).encode("utf-8")
         with self.assertRaises(UnicodeDecodeError):
             payload.decode("cp932")  # the emulated locale cannot read it
-        with patch("src.skisense.media.probe.subprocess.run",
+        with patch("src.skialyze.media.probe.subprocess.run",
                    side_effect=_cp932_host_run(payload)):
             self.assertEqual(run_ffprobe(self.path, self.tools), document)
 
@@ -328,7 +328,7 @@ class ProbeOutputDecodingTest(unittest.TestCase):
         for payload in (b'{"format": {"filename": "\xff\xfe"}}', b"not json",
                         b"", b"[]"):
             with self.subTest(payload=payload), patch(
-                "src.skisense.media.probe.subprocess.run",
+                "src.skialyze.media.probe.subprocess.run",
                 side_effect=_cp932_host_run(payload),
             ):
                 error = assert_rejected(
@@ -342,13 +342,13 @@ class ProbeOutputDecodingTest(unittest.TestCase):
             "ffmpeg version 8.0-テスト\n"
             "configuration: --prefix=/opt/ビルド\n"
         ).encode("utf-8")
-        with patch("src.skisense.media.probe.subprocess.run",
+        with patch("src.skialyze.media.probe.subprocess.run",
                    side_effect=_cp932_host_run(report)):
             tools = resolve_tools("ffmpeg", "ffprobe")
         self.assertEqual(tools.version, "ffmpeg version 8.0-テスト")
         self.assertEqual(tools.build_config, "configuration: --prefix=/opt/ビルド")
 
-        with patch("src.skisense.media.probe.subprocess.run",
+        with patch("src.skialyze.media.probe.subprocess.run",
                    side_effect=_cp932_host_run(b"ffmpeg version \xff\n")):
             with self.assertRaises(MediaToolsUnavailable):
                 resolve_tools("ffmpeg", "ffprobe")
@@ -520,7 +520,7 @@ class DecodePolicyTest(unittest.TestCase):
                 return -9 if self.killed else 0
 
         process = FakeProcess()
-        with patch("src.skisense.media.decode.subprocess.Popen",
+        with patch("src.skialyze.media.decode.subprocess.Popen",
                    return_value=process):
             assert_rejected(
                 self, "LIMIT_EXCEEDED", source_frame_pts,
@@ -561,7 +561,7 @@ class DecodePolicyTest(unittest.TestCase):
             with self.subTest(limits=limits):
                 process = FakeProcess()
                 with tempfile.TemporaryDirectory() as directory, patch(
-                    "src.skisense.media.decode.subprocess.Popen", return_value=process,
+                    "src.skialyze.media.decode.subprocess.Popen", return_value=process,
                 ):
                     assert_rejected(
                         self, "LIMIT_EXCEEDED", decode_preparation,
@@ -639,7 +639,7 @@ class DecodeRobustnessTest(unittest.TestCase):
     def test_frame_inspection_rejects_pts_outside_int64(self):
         tools = FfmpegTools("ffmpeg", "ffprobe", "v", "b")
         accepted = _LineProcess([str(INT64_MIN), str(INT64_MAX)])
-        with patch("src.skisense.media.decode.subprocess.Popen",
+        with patch("src.skialyze.media.decode.subprocess.Popen",
                    return_value=accepted):
             self.assertEqual(
                 source_frame_pts(Path("unused.mp4"), tools), [INT64_MIN, INT64_MAX]
@@ -647,7 +647,7 @@ class DecodeRobustnessTest(unittest.TestCase):
         for value in (INT64_MAX + 1, INT64_MIN - 1, 9_999_999_999_999_999_999):
             with self.subTest(value=value):
                 process = _LineProcess(["0", str(value)])
-                with patch("src.skisense.media.decode.subprocess.Popen",
+                with patch("src.skialyze.media.decode.subprocess.Popen",
                            return_value=process):
                     assert_rejected(
                         self, "CORRUPT_MEDIA", source_frame_pts,
@@ -659,9 +659,9 @@ class DecodeRobustnessTest(unittest.TestCase):
         session = type("Session", (_ScriptedSession,), {
             "frames_to_yield": frames, "showinfo_pts": showinfo,
         })
-        with patch("src.skisense.media.decode.source_frame_pts",
+        with patch("src.skialyze.media.decode.source_frame_pts",
                    return_value=[0, 512]), patch(
-                       "src.skisense.media.decode._DecodeSession", session):
+                       "src.skialyze.media.decode._DecodeSession", session):
             return decode_preparation(
                 Path("unused.mp4"), probe,
                 FfmpegTools("ffmpeg", "ffprobe", "v", "b"), out_dir,
@@ -700,7 +700,7 @@ class FrameMapTest(unittest.TestCase):
 
     def setUp(self):
         self.directory = Path(
-            tempfile.mkdtemp(prefix="skisense-frame-map-")
+            tempfile.mkdtemp(prefix="skialyze-frame-map-")
         )
         self.addCleanup(self._cleanup)
         self.rows = [self._write_frame(index) for index in range(3)]
@@ -977,7 +977,7 @@ class FfmpegFixtureTest(unittest.TestCase):
                 "ffmpeg and ffprobe must be on PATH to run the Web media fixture "
                 "tests; see tests/fixtures/web_media/README.md"
             )
-        cls._temporary = tempfile.TemporaryDirectory(prefix="skisense-web-media-")
+        cls._temporary = tempfile.TemporaryDirectory(prefix="skialyze-web-media-")
         cls.directory = Path(cls._temporary.name)
         cls.tools = resolve_tools()
         cls.fixtures = generator.build_all(cls.directory / "fixtures")

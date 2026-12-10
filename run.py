@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""SkiSense - Ski Pose Analysis Tool
+"""SkiAlyze - Ski Pose Analysis Tool
 
 Usage:
     python run.py [options] [input_file]
@@ -12,7 +12,7 @@ Options:
                Select the main-target strategy, independent of zoom
                (video only)
     --pose-backend {yolo26,sam3d,yolo11}
-               Select the pose engine, overriding SKISENSE_POSE_BACKEND.
+               Select the pose engine, overriding SKIALYZE_POSE_BACKEND.
                "yolo26" is the 2D default; "sam3d" adds 3D and ankle angles;
                "yolo11" reproduces the older 2D engine.
     --video-format {source,portrait}
@@ -53,10 +53,10 @@ import argparse
 import math
 import sys
 
-from src.skisense import process_image, process_video
-from src.skisense.backends import AVAILABLE_BACKENDS
-from src.skisense.errors import SkiSenseError
-from src.skisense.main import OverlayOptions
+from src.skialyze import process_image, process_video
+from src.skialyze.backends import AVAILABLE_BACKENDS
+from src.skialyze.errors import SkiAlyzeError
+from src.skialyze.main import OverlayOptions
 
 
 def _bounded_float(low: float, high: float):
@@ -74,7 +74,7 @@ def _bounded_float(low: float, high: float):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="SkiSense - Ski Pose Analysis Tool",
+        description="SkiAlyze - Ski Pose Analysis Tool",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
@@ -105,7 +105,7 @@ if __name__ == "__main__":
         choices=list(AVAILABLE_BACKENDS),
         default=None,
         help=(
-            "Pose engine to use, overriding SKISENSE_POSE_BACKEND. "
+            "Pose engine to use, overriding SKIALYZE_POSE_BACKEND. "
             "'yolo26' is the 2D default; 'sam3d' needs CUDA and gated weights; "
             "'yolo11' reproduces the older 2D engine."
         ),
@@ -127,12 +127,12 @@ if __name__ == "__main__":
         "--zoom-ratio", type=_bounded_float(0.05, 0.95), default=None, metavar="R",
         help=(
             "Share of the output area the selected skier should fill, 0.05-0.95; "
-            "overrides SKISENSE_ZOOM_TARGET_AREA_RATIO (video only)"
+            "overrides SKIALYZE_ZOOM_TARGET_AREA_RATIO (video only)"
         ),
     )
     parser.add_argument(
         "--zoom-max-scale", type=_bounded_float(1.0, 20.0), default=None, metavar="S",
-        help="Maximum zoom magnification, 1-20; overrides SKISENSE_ZOOM_MAX_SCALE (video only)",
+        help="Maximum zoom magnification, 1-20; overrides SKIALYZE_ZOOM_MAX_SCALE (video only)",
     )
     stabilize = parser.add_mutually_exclusive_group()
     stabilize.add_argument(
@@ -247,7 +247,7 @@ if __name__ == "__main__":
                 ski_lines=not args.no_ski_lines,
                 ski_panorama=not args.no_ski_panorama,
             )
-    except SkiSenseError as exc:
+    except SkiAlyzeError as exc:
         # The cause is already logged by the pipeline.
         sys.exit(exc.exit_code)
     except KeyboardInterrupt:

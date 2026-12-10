@@ -1,4 +1,4 @@
-"""SkiSense - Ski Pose Analysis Tool
+"""SkiAlyze - Ski Pose Analysis Tool
 
 Analyzes ski videos to detect and evaluate skiing posture.
 """
@@ -26,7 +26,7 @@ from .errors import (
     InputError,
     OutputError,
     ProcessingInterrupted,
-    SkiSenseError,
+    SkiAlyzeError,
     UnsupportedModeError,
     VideoOutputError,
 )
@@ -1213,11 +1213,11 @@ def process_video(
             follows the sticky tracked (normal) or largest (fast) person.
             Independent of zoom.
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
-            ``SKISENSE_POSE_BACKEND`` when given.
+            ``SKIALYZE_POSE_BACKEND`` when given.
         video_format: "source" or "portrait" (720x1280 output).
         center_person: Keep the selected visible bbox midpoint at canvas center.
-        zoom_ratio / zoom_max_scale: Override ``SKISENSE_ZOOM_TARGET_AREA_RATIO``
-            and ``SKISENSE_ZOOM_MAX_SCALE`` for this run (CLI-03).
+        zoom_ratio / zoom_max_scale: Override ``SKIALYZE_ZOOM_TARGET_AREA_RATIO``
+            and ``SKIALYZE_ZOOM_MAX_SCALE`` for this run (CLI-03).
         stabilize: Two-pass stabilized framing (zoom-and-rendering.md §9).
             None (the default) stabilizes portrait video without fast mode
             and center_person (STAB-02); True and False are explicit.
@@ -1229,7 +1229,7 @@ def process_video(
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
         log_message(f"Warning: {warning}")
-    # An invalid SKISENSE_POSE_BACKEND is an error only if it would be used.
+    # An invalid SKIALYZE_POSE_BACKEND is an error only if it would be used.
     backend_error = env_backend_error(pose_backend_name)
     if backend_error:
         log_message(f"Error: {backend_error}")
@@ -1279,7 +1279,7 @@ def process_video(
     if stabilize and video_renderer is None:
         log_message(
             "Warning: --stabilize has no effect without a renderer "
-            "(source format with SKISENSE_ZOOM_ENABLED=false)"
+            "(source format with SKIALYZE_ZOOM_ENABLED=false)"
         )
         stabilize = False
     two_pass = ski_trajectory or stabilize
@@ -1694,7 +1694,7 @@ def process_video(
                 run_cleanup_steps([("progress bar", pbar.close)], loop_error)
     except BaseException as exc:
         processing_error = exc
-        if (isinstance(exc, Exception) and not isinstance(exc, SkiSenseError)
+        if (isinstance(exc, Exception) and not isinstance(exc, SkiAlyzeError)
                 and output_dir is not None):
             if stage == "longest pre-scan":
                 where = f"in the longest pre-scan at frame {scan_progress.frames_decoded}"

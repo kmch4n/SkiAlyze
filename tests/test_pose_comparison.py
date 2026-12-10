@@ -9,14 +9,14 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from src.skisense.pose_comparison import (
+from src.skialyze.pose_comparison import (
     draw_pose,
     frame_indices,
     select_target_bbox,
     serialize_pose,
 )
-from src.skisense.pose_topology import COCO_17
-from src.skisense.backends.yolo11_backend import Yolo11Backend
+from src.skialyze.pose_topology import COCO_17
+from src.skialyze.backends.yolo11_backend import Yolo11Backend
 
 
 class Landmark:

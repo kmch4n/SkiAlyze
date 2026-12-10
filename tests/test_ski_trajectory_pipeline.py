@@ -18,19 +18,19 @@ from unittest.mock import MagicMock, patch
 import cv2
 import numpy as np
 
-import src.skisense as package
-from src.skisense.camera_motion import CameraStep
-from src.skisense.errors import OutputError, ProcessingInterrupted
-from src.skisense.ski_lines import SkiLine
-from src.skisense.ski_tracking import SkiObservation
-from src.skisense.two_pass import (
+import src.skialyze as package
+from src.skialyze.camera_motion import CameraStep
+from src.skialyze.errors import OutputError, ProcessingInterrupted
+from src.skialyze.ski_lines import SkiLine
+from src.skialyze.ski_tracking import SkiObservation
+from src.skialyze.two_pass import (
     PANORAMA_MAX_SIDE,
     FrameRecord,
     PanoramaBuilder,
     SkiLayer,
     SkiTracks,
 )
-from src.skisense.video_render import FrameTransform
+from src.skialyze.video_render import FrameTransform
 from tests.fakes import (
     FakeBackend,
     FakeCapture,

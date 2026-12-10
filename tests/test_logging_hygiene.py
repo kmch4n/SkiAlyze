@@ -13,9 +13,9 @@ from unittest import mock
 
 import numpy as np
 
-from src.skisense import _logging
-from src.skisense.backends import sam3d_backend
-from src.skisense.backends.sam3d_backend import Sam3dBackend
+from src.skialyze import _logging
+from src.skialyze.backends import sam3d_backend
+from src.skialyze.backends.sam3d_backend import Sam3dBackend
 
 BANNER = "####### Please make sure the input image is in RGB format\n"
 

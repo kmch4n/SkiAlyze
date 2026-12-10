@@ -12,7 +12,7 @@ LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)|!\[[^\]]*\]\(([^)]+)\)")
 
 def broken_links(root: Path) -> list[str]:
     findings = []
-    files = [root / "README.md", root / "README_ja.md"]
+    files = [root / "README.md"]
     files += sorted((root / "docs").rglob("*.md"))
     for file in files:
         if not file.is_file():

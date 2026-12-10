@@ -10,9 +10,9 @@ import unittest
 
 import numpy as np
 
-from src.skisense.backends.sam3d_backend import Sam3dBackend
-from src.skisense.backends.yolo11_backend import Yolo11Backend
-from src.skisense.pose_topology import MHR_BODY
+from src.skialyze.backends.sam3d_backend import Sam3dBackend
+from src.skialyze.backends.yolo11_backend import Yolo11Backend
+from src.skialyze.pose_topology import MHR_BODY
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module
 
 WIDTH, HEIGHT = 640, 480

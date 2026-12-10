@@ -1,6 +1,6 @@
 # Per-ski trajectory overlay
 
-**Status:** Accepted (to-be), requested by the repository owner on 2026-12-08 after reviewing a proof of concept on branch `poc/ski-tracking`. **Source baseline:** `main@4530ae0`. **Code:** `src/skisense/ski_lines.py`, `ski_tracking.py`, `camera_motion.py`, `trajectory_smoothing.py`, `two_pass.py`, `main.py`, `run.py` (mocked CPU tests only; real-footage acceptance pending, §8). **Scope:** `run.py` normal-mode video. Still images, fast mode, `compare.py` and the Web alpha are unchanged.
+**Status:** Accepted (to-be), requested by the repository owner on 2026-12-08 after reviewing a proof of concept on branch `poc/ski-tracking`. **Source baseline:** `main@4530ae0`. **Code:** `src/skialyze/ski_lines.py`, `ski_tracking.py`, `camera_motion.py`, `trajectory_smoothing.py`, `two_pass.py`, `main.py`, `run.py` (mocked CPU tests only; real-footage acceptance pending, §8). **Scope:** `run.py` normal-mode video. Still images, fast mode, `compare.py` and the Web alpha are unchanged.
 
 ## 1. Purpose and non-goals (SKI-01)
 
@@ -27,9 +27,9 @@ Settings (`.env`, parsed per [cli-and-configuration.md §3.1](cli-and-configurat
 
 | Variable | Default | Range / effect |
 | --- | --- | --- |
-| `SKISENSE_SKI_SEG_MODEL` | `yolo26x-seg.pt` | Ultralytics segmentation checkpoint filename under `models/`; downloaded on first use like the pose weights |
-| `SKISENSE_SKI_SEG_CONFIDENCE` | `0.15` | Float [0,1]; instance confidence for the `skis` class |
-| `SKISENSE_SKI_SMOOTH_SEC` | `0.07` | Float [0,1]; trail smoothing time scale (§5); `0` draws the outlier-filtered points joined by straight lines |
+| `SKIALYZE_SKI_SEG_MODEL` | `yolo26x-seg.pt` | Ultralytics segmentation checkpoint filename under `models/`; downloaded on first use like the pose weights |
+| `SKIALYZE_SKI_SEG_CONFIDENCE` | `0.15` | Float [0,1]; instance confidence for the `skis` class |
+| `SKIALYZE_SKI_SMOOTH_SEC` | `0.07` | Float [0,1]; trail smoothing time scale (§5); `0` draws the outlier-filtered points joined by straight lines |
 
 The segmentation model is loaded only when `--ski-trajectory` is given, after the input and writer checks, with the same device and `quantize` rule as the other Ultralytics models ([cli-and-configuration.md §5.1](cli-and-configuration.md#51-ultralytics-inference-precision-dev-02)). A missing checkpoint that cannot be downloaded fails the run like a missing pose checkpoint (exit 1).
 
@@ -37,9 +37,9 @@ The segmentation model is loaded only when `--ski-trajectory` is given, after th
 
 Ski observation runs in pass 1 on frames whose selected target is **matched** and has an associated pose ([video-processing.md §3.4](video-processing.md#34-target-to-pose-association)). Coasting and missing frames have no ski observation.
 
-1. **Ankles.** The pose topology's `left_ankle` / `right_ankle` landmarks, converted to source pixels, when their visibility reaches `SKISENSE_POSE_VISIBILITY_THRESHOLD_LEGS`. Left and right are the pose model's anatomical labels.
+1. **Ankles.** The pose topology's `left_ankle` / `right_ankle` landmarks, converted to source pixels, when their visibility reaches `SKIALYZE_POSE_VISIBILITY_THRESHOLD_LEGS`. Left and right are the pose model's anatomical labels.
 2. **Search region.** The selected box `(x, y, w, h)` expanded by `0.8·w` left and right, `0` up and `0.35·h` down, clipped to the frame. Skis reach well past the person box, mostly sideways and down.
-3. **Masks.** The segmentation model runs on that region for COCO class 30 (`skis`) at `SKISENSE_SKI_SEG_CONFIDENCE`. Masks of fewer than 15 pixels are dropped. A mask is kept only if the centre of its principal axis lies within `0.6·h` of the anchor: the ankle midpoint (or the one visible ankle), otherwise the bottom centre of the box. This ignores other skiers' skis.
+3. **Masks.** The segmentation model runs on that region for COCO class 30 (`skis`) at `SKIALYZE_SKI_SEG_CONFIDENCE`. Masks of fewer than 15 pixels are dropped. A mask is kept only if the centre of its principal axis lies within `0.6·h` of the anchor: the ankle midpoint (or the one visible ankle), otherwise the bottom centre of the box. This ignores other skiers' skis.
 4. **One line per ski.** Each pixel set is reduced by principal-component analysis to a centre, unit axis, length (2nd–98th percentile extent along the axis) and elongation `sqrt(λ1/λ2)`.
    - If two or more kept masks have at least 15 pixels and elongation ≥ 3, the two largest are the two skis.
    - Otherwise the kept pixels are pooled and split by a two-line k-means (8 iterations). The split is accepted only if every condition holds: each part has ≥ 20 % of the pixels; each line is ≥ 40 % of the pooled length and has elongation ≥ 3; the lines are within 35° of parallel; they are ≥ 2 px apart; and ≤ 5 % of the pixels lie in the middle third between them. A rejected split yields one shared line labelled `both`.
@@ -70,7 +70,7 @@ After pass 1 the whole clip is known. Each ski's tracked points are moved into t
 
 1. Split wherever consecutive samples are more than `0.5 s` apart; a curve never bridges a long dropout.
 2. Drop Hampel outliers: a sample whose x or y differs from the rolling median over `±0.25 s` by more than `3 × 1.4826 × MAD` (MAD floored at 1 px). This removes short left/right label swaps.
-3. Pieces with fewer than 6 remaining samples are dropped. Each remaining piece is fitted by a cubic smoothing spline on x(t) and y(t) separately with `λ = (SKISENSE_SKI_SMOOTH_SEC × fps)⁴` (time in frames), and evaluated 4 times per frame for drawing.
+3. Pieces with fewer than 6 remaining samples are dropped. Each remaining piece is fitted by a cubic smoothing spline on x(t) and y(t) separately with `λ = (SKIALYZE_SKI_SMOOTH_SEC × fps)⁴` (time in frames), and evaluated 4 times per frame for drawing.
 
 `λ` makes the smoothing a time scale that behaves the same at 30 and 60 fps and does not depend on image size. Keep it small: the spline attenuates a turn of frequency `f` by about `1/(1 + λ(2πf/fps)⁴)`. In the proof of concept, 0.22 s moved the drawn point 0.1–0.67 person heights off the boots at turn apexes, while 0.07 s removed nearly all frame-to-frame jitter with a median offset of 0.014–0.022 person heights (§9). The spline follows the data; it does not force arcs.
 

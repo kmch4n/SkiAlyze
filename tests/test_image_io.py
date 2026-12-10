@@ -13,8 +13,8 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from src.skisense import image_io
-from src.skisense.image_io import read_image, write_image
+from src.skialyze import image_io
+from src.skialyze.image_io import read_image, write_image
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, image_module, video_module
 
 # Japanese and accented names: the Windows OpenCV path APIs mangle both.

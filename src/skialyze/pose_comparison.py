@@ -335,10 +335,10 @@ def compare(
         output_dir / "index.html",
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>SkiSense pose comparison</title>'
+        '<title>SkiAlyze pose comparison</title>'
         '<style>body{font:16px system-ui;background:#14191f;color:#fff;margin:24px}'
         'img{max-width:100%;height:auto}h2{margin-top:40px}</style>'
-        f'<h1>SkiSense pose comparison</h1><p>{html.escape(input_path.name)} · '
+        f'<h1>SkiAlyze pose comparison</h1><p>{html.escape(input_path.name)} · '
         'The same target box is used for model association. Scores are omitted because '
         'joint definitions differ.</p>' + items + '</html>\n'
     )

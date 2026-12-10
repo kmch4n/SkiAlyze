@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: SkiSense local alpha API
+  title: SkiAlyze local alpha API
   version: 1.0.0-alpha
   description: >-
     Contract for the single-user Windows video alpha. All API responses are
@@ -462,7 +462,7 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: skisense_session
+      name: skialyze_session
     csrfHeader:
       type: apiKey
       in: header

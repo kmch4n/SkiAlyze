@@ -10,11 +10,11 @@ from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
-import src.skisense as package
+import src.skialyze as package
 
-from src.skisense import portrait_panel
-from src.skisense.lean_history import LeanHistory
-from src.skisense.video_render import VideoRenderOptions, VideoRenderer
+from src.skialyze import portrait_panel
+from src.skialyze.lean_history import LeanHistory
+from src.skialyze.video_render import VideoRenderOptions, VideoRenderer
 from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module
 
 

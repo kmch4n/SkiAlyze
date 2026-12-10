@@ -10,8 +10,8 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from src.skisense.backends import yolo11_backend
-from src.skisense.backends.yolo11_backend import ROI_MATCH_MIN_IOU, Yolo11Backend
+from src.skialyze.backends import yolo11_backend
+from src.skialyze.backends.yolo11_backend import ROI_MATCH_MIN_IOU, Yolo11Backend
 
 ROI = np.zeros((100, 100, 3), dtype=np.uint8)
 

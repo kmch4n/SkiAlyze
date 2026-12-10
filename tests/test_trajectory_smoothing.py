@@ -8,15 +8,15 @@ import unittest
 
 import numpy as np
 
-from src.skisense.ski_tracking import SkiObservation
-from src.skisense.trajectory_smoothing import (
+from src.skialyze.ski_tracking import SkiObservation
+from src.skialyze.trajectory_smoothing import (
     hampel_keep,
     smooth_trajectory,
     spline_smooth,
     split_on_gaps,
     value_at,
 )
-from src.skisense.two_pass import FrameRecord, SkiTracks, overlay_thickness
+from src.skialyze.two_pass import FrameRecord, SkiTracks, overlay_thickness
 
 
 def circle(fps: float, seconds: float, noise: float, seed: int = 0):

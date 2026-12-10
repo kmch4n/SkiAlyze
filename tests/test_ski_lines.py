@@ -9,9 +9,9 @@ import unittest
 import numpy as np
 import torch
 
-from src.skisense.pose_topology import COCO_17
-from src.skisense.ski_lines import build_ski_lines, project_onto, side_points
-from src.skisense.ski_tracking import (
+from src.skialyze.pose_topology import COCO_17
+from src.skialyze.ski_lines import build_ski_lines, project_onto, side_points
+from src.skialyze.ski_tracking import (
     SkiObserver,
     entry_ankles,
     masks_near_anchor,

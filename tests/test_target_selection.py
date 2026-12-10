@@ -9,9 +9,9 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from src.skisense.target_selection import StickyLargestTargetSelector
-from src.skisense.zoom_tracker import ZoomTracker
-from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module as skisense_main
+from src.skialyze.target_selection import StickyLargestTargetSelector
+from src.skialyze.zoom_tracker import ZoomTracker
+from tests.fakes import FakeBackend, PipelineHarness, coco_pose, video_module as skialyze_main
 
 WIDTH, HEIGHT = 320, 240
 BBOX_SMALL = (20, 40, 40, 80)
@@ -94,9 +94,9 @@ class ProcessNormalFrameTest(unittest.TestCase):
         self.panels = []
 
     def _process(self, zoom_tracker, target_bbox):
-        with patch.object(skisense_main, "draw_info_panel",
+        with patch.object(skialyze_main, "draw_info_panel",
                           side_effect=lambda _f, a: self.panels.append(a)):
-            return skisense_main.process_normal_frame(
+            return skialyze_main.process_normal_frame(
                 self.frame, self.poses, zoom_tracker, WIDTH, HEIGHT, target_bbox,
             )
 
@@ -119,12 +119,12 @@ class FastTargetChoiceTest(unittest.TestCase):
     def test_planned_frame_without_target_has_no_primary_pose(self):
         poses = [_pose(BBOX_SMALL, "small"), _pose(BBOX_LARGE, "large")]
         self.assertIsNone(
-            skisense_main.select_primary_fast_pose(poses, None, require_target=True)
+            skialyze_main.select_primary_fast_pose(poses, None, require_target=True)
         )
 
     def test_largest_mode_picks_the_largest_pose(self):
         poses = [_pose(BBOX_SMALL, "small"), _pose(BBOX_LARGE, "large")]
-        chosen = skisense_main.select_primary_fast_pose(poses, None)
+        chosen = skialyze_main.select_primary_fast_pose(poses, None)
         self.assertEqual(chosen[1]["label"], "large")
 
 
@@ -169,14 +169,14 @@ class ProcessVideoTargetSelectionTest(unittest.TestCase):
             create_deepsort_tracker=self.create_tracker,
             draw_info_panel=lambda _f, a, **_kw: self.panels.append(a),
         ):
-            skisense_main.process_video(
+            skialyze_main.process_video(
                 video_file="clip.mp4", fast_mode=fast_mode, target_mode=target_mode,
             )
         return [a["label"] if a else None for a in self.panels]
 
     def _plan(self, bbox, frames):
-        stats = skisense_main.TrackStats(track_id=7)
-        return skisense_main.TargetTrackPlan(
+        stats = skialyze_main.TrackStats(track_id=7)
+        return skialyze_main.TargetTrackPlan(
             track_id=7, stats=stats, frame_bboxes={f: bbox for f in frames},
         )
 

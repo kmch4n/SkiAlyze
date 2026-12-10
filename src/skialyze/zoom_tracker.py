@@ -1,4 +1,4 @@
-"""Zoom tracking module for SkiSense.
+"""Zoom tracking module for SkiAlyze.
 
 Handles center tracking and zoom functionality to keep the skier
 centered in the output video.

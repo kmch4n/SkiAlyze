@@ -6,7 +6,7 @@ Contracts: EDGE-04
 """
 import unittest
 
-from src.skisense.lean_history import LeanHistory
+from src.skialyze.lean_history import LeanHistory
 
 FPS = 10.0  # alpha = 1 - exp(-1) ~ 0.632; a 0.5 s gap is 5 frames
 

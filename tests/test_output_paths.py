@@ -13,8 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from src.skisense import output_paths
-from src.skisense.output_paths import create_run_output_dir, source_copy_name
+from src.skialyze import output_paths
+from src.skialyze.output_paths import create_run_output_dir, source_copy_name
 from tests.fakes import FakeBackend, PipelineHarness, image_module, video_module
 
 NOW = datetime(2026, 12, 7, 9, 30, 15)

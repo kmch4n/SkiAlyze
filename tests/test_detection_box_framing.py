@@ -8,7 +8,7 @@ Contracts: VID-07
 import unittest
 from unittest.mock import MagicMock, patch
 
-from src.skisense.target_selection import StickyLargestTargetSelector, usable_box
+from src.skialyze.target_selection import StickyLargestTargetSelector, usable_box
 from tests.fakes import (
     EmbeddingFreeTracker,
     FakeBackend,

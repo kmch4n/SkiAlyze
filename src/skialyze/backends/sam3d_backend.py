@@ -7,7 +7,7 @@ scores knee, hip and ankle joints with true 3D angles.
 The Meta repository ships as a regular Python package (``sam_3d_body``)
 plus a HuggingFace-hosted checkpoint. ``setup_sam_3d_body`` returns a
 ``SAM3DBodyEstimator`` whose ``process_one_image`` accepts a full BGR/RGB
-frame plus optional pre-computed bboxes. SkiSense relies on YOLOv8x +
+frame plus optional pre-computed bboxes. SkiAlyze relies on YOLOv8x +
 Deep SORT for detection/tracking and feeds bboxes here per-frame. Fast
 mode (``estimate_full_frame``) supplies no box, so it is a single-person
 whole-image mode (docs/spec/video-processing.md §5.1, Issue #16).
@@ -44,14 +44,14 @@ KEYPOINT_BBOX_MARGIN = 0.1
 
 
 def _quiet_stdout():
-    """Discard upstream ``print`` banners unless ``SKISENSE_DEBUG`` is on (#67)."""
+    """Discard upstream ``print`` banners unless ``SKIALYZE_DEBUG`` is on (#67)."""
     if DEBUG:
         return contextlib.nullcontext()
     return contextlib.redirect_stdout(io.StringIO())
 
 
 def _used_mhr_indices() -> List[int]:
-    """Return the MHR joint indices SkiSense consumes (visibility 1.0)."""
+    """Return the MHR joint indices SkiAlyze consumes (visibility 1.0)."""
     used = set(MHR_BODY.indices.values())
     for a, b in MHR_BODY.connections:
         used.add(a)
@@ -139,7 +139,7 @@ class _MhrLandmark:
 def _ensure_external_on_path() -> None:
     """Add the vendored SAM 3D Body checkout to ``sys.path``.
 
-    SkiSense vendors the repository under ``external/sam-3d-body`` so
+    SkiAlyze vendors the repository under ``external/sam-3d-body`` so
     Phase 0 only needs a ``git clone``. The package directory imports
     ``notebook.utils`` and ``tools.vis_utils`` as top-level packages,
     matching Meta's documented usage.
@@ -175,7 +175,7 @@ class Sam3dBackend(PoseBackend):
                 f"(resolved device is {device_str!r}). "
                 "Use the CPU/MPS-capable backend instead: pass "
                 "`--pose-backend yolo26` on the command line, or set "
-                "SKISENSE_POSE_BACKEND=yolo26 in .env."
+                "SKIALYZE_POSE_BACKEND=yolo26 in .env."
             )
 
         _ensure_external_on_path()
@@ -362,7 +362,7 @@ class Sam3dBackend(PoseBackend):
     ) -> Optional[List[_MhrLandmark]]:
         """Convert one SAM 3D Body output dict into ``_MhrLandmark`` shims.
 
-        The MHR keypoint arrays carry at least 70 joints; SkiSense uses
+        The MHR keypoint arrays carry at least 70 joints; SkiAlyze uses
         the first ``MHR_BODY.num_landmarks`` entries (body + feet).
         """
         kp2d = person.get("pred_keypoints_2d")
@@ -378,10 +378,10 @@ class Sam3dBackend(PoseBackend):
         if kp2d.shape[0] < n_required or kp3d.shape[0] < n_required:
             return None
 
-        # Build the set of indices SkiSense actually consumes. Hand-finger
+        # Build the set of indices SkiAlyze actually consumes. Hand-finger
         # joints (everything between 20 and 63 that is not the wrist
         # indices 41/62) are emitted by SAM 3D Body but are not used by
-        # SkiSense, and the hand decoder is off; marking them invisible
+        # SkiAlyze, and the hand decoder is off; marking them invisible
         # keeps the drawing helpers from sprinkling stray red dots over
         # the skier's hands.
         used_indices = set(_used_mhr_indices())

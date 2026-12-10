@@ -1,6 +1,6 @@
 # Joint-angle measurements and scoring
 
-**Status:** Observed heuristic; **not scientifically validated**. **Code:** `src/skisense/pose_analyzer.py`, `pose_topology.py`, backend shims. **Tracked validation work:** [#19](https://github.com/kmch4n/SkiSense/issues/19).
+**Status:** Observed heuristic; **not scientifically validated**. **Code:** `src/skialyze/pose_analyzer.py`, `pose_topology.py`, backend shims. **Tracked validation work:** [#19](https://github.com/kmch4n/SkiAlyze/issues/19).
 
 ## 1. Scope and inputs
 
@@ -20,7 +20,7 @@ theta = degrees(arccos(clip(dot(u,v)/(norm(u)*norm(v)), -1, 1)))
 
 ### 2.1 Degenerate and non-finite geometry
 
-**Status:** Accepted ([#25](https://github.com/kmch4n/SkiSense/issues/25), scoring revision 3). A metric is **`N/A`**: it is excluded from the score, and the panel shows `N/A`. This applies when:
+**Status:** Accepted ([#25](https://github.com/kmch4n/SkiAlyze/issues/25), scoring revision 3). A metric is **`N/A`**: it is excluded from the score, and the panel shows `N/A`. This applies when:
 
 - any input point is missing or has a non-finite coordinate (NaN or ±Inf), in 2D or 3D; or
 - `calculate_angle` has a zero-length vector (`u` or `v`); or
@@ -34,7 +34,7 @@ In these cases `calculate_angle` and `calculate_horizontal_angle` return `None` 
 
 ### Shoulder tilt
 
-**Status:** Accepted (scoring revision 2, [#12](https://github.com/kmch4n/SkiSense/issues/12)). Shoulder tilt is the signed deviation of the **undirected** shoulder line from the image horizontal. `calculate_horizontal_angle(p1, p2)`, called as `calculate_horizontal_angle(left_shoulder, right_shoulder)`, returns:
+**Status:** Accepted (scoring revision 2, [#12](https://github.com/kmch4n/SkiAlyze/issues/12)). Shoulder tilt is the signed deviation of the **undirected** shoulder line from the image horizontal. `calculate_horizontal_angle(p1, p2)`, called as `calculate_horizontal_angle(left_shoulder, right_shoulder)`, returns:
 
 ```text
 tilt = degrees(atan2(p1.y - p2.y, abs(p2.x - p1.x)))      # range [-90°, 90°]
@@ -119,9 +119,9 @@ Revisions identify changes to scoring **semantics**. Since revision 3, every `an
 | Revision | Change | Affected outputs | Compatibility |
 | --- | --- | --- | --- |
 | 1 | Baseline at `main@f95d68c`; raw directed `atan2` shoulder angle | — | — |
-| 2 | Shoulder tilt folded to [−90°, 90°] with an image-relative sign ([#12](https://github.com/kmch4n/SkiSense/issues/12)) | `shoulder_tilt` angle, its evaluation, per-frame `score`, best-shot frame choice, rendered panel | Thresholds unchanged. Frames whose left→right shoulder vector pointed toward −x (|raw angle| > 90°) change from about ±180° and `Over-tilt` to their true tilt. The scores of those frames can rise, and `best_shot.jpg` may select a different frame. Frames with |raw angle| ≤ 90° keep their grade and score, but the displayed value's **sign inverts**: revision 1 was positive when the right shoulder was lower on screen. Revision 1 and revision 2 scores are **not comparable**. No persisted data requires migration. Roll back by restoring the revision 1 formula. |
-| 3 | Degenerate and non-finite geometry is `N/A`, exceptions propagate, and `score_version` is added ([#25](https://github.com/kmch4n/SkiSense/issues/25)) | Affected metrics, their evaluations, per-frame `score`, best-shot choice, panel text; `score_version` key | Thresholds unchanged. Frames with a zero-length vector or NaN/Inf points lose a false `Fix` grade on those metrics, so their score can rise. Coincident shoulder points previously read 0° and counted as `Good`, so those frames' scores can **fall**. Measured on identical landmarks (YOLO26, `largest`), revision 3 changed the score in 19 of 798 analyses on `IMG_4460.mp4` and 2 of 1354 on `video2.mp4`, all from coincident shoulders; the best shot was unchanged on both. A frame whose only metrics were degenerate now has no graded metric (score 0). Frames that used to raise silently now fail the run (§2.1). Revision 2 and revision 3 scores are not comparable on such frames and identical elsewhere. Roll back by restoring the revision 2 functions. |
+| 2 | Shoulder tilt folded to [−90°, 90°] with an image-relative sign ([#12](https://github.com/kmch4n/SkiAlyze/issues/12)) | `shoulder_tilt` angle, its evaluation, per-frame `score`, best-shot frame choice, rendered panel | Thresholds unchanged. Frames whose left→right shoulder vector pointed toward −x (|raw angle| > 90°) change from about ±180° and `Over-tilt` to their true tilt. The scores of those frames can rise, and `best_shot.jpg` may select a different frame. Frames with |raw angle| ≤ 90° keep their grade and score, but the displayed value's **sign inverts**: revision 1 was positive when the right shoulder was lower on screen. Revision 1 and revision 2 scores are **not comparable**. No persisted data requires migration. Roll back by restoring the revision 1 formula. |
+| 3 | Degenerate and non-finite geometry is `N/A`, exceptions propagate, and `score_version` is added ([#25](https://github.com/kmch4n/SkiAlyze/issues/25)) | Affected metrics, their evaluations, per-frame `score`, best-shot choice, panel text; `score_version` key | Thresholds unchanged. Frames with a zero-length vector or NaN/Inf points lose a false `Fix` grade on those metrics, so their score can rise. Coincident shoulder points previously read 0° and counted as `Good`, so those frames' scores can **fall**. Measured on identical landmarks (YOLO26, `largest`), revision 3 changed the score in 19 of 798 analyses on `IMG_4460.mp4` and 2 of 1354 on `video2.mp4`, all from coincident shoulders; the best shot was unchanged on both. A frame whose only metrics were degenerate now has no graded metric (score 0). Frames that used to raise silently now fail the run (§2.1). Revision 2 and revision 3 scores are not comparable on such frames and identical elsewhere. Roll back by restoring the revision 2 functions. |
 
 ## 8. Proposed acceptance work (not implemented)
 
-Issue [#19](https://github.com/kmch4n/SkiSense/issues/19) must define an explicit scoring version; clear missing-data behavior (including zero vectors and NaN), angle units and coordinate frames; stable score inputs; model and view applicability; expert-labelled validation footage; and benchmark/error criteria **before** implementation. Regression tests should cover all threshold boundaries, 0/1/5/7 valid metrics, left-right swaps, mirrored frames, occlusions, missing feet, zero vectors, nonfinite values and per-backend equivalence where mathematically justified. A scientific claim requires actual evidence, not just tests against the existing constants.
+Issue [#19](https://github.com/kmch4n/SkiAlyze/issues/19) must define an explicit scoring version; clear missing-data behavior (including zero vectors and NaN), angle units and coordinate frames; stable score inputs; model and view applicability; expert-labelled validation footage; and benchmark/error criteria **before** implementation. Regression tests should cover all threshold boundaries, 0/1/5/7 valid metrics, left-right swaps, mirrored frames, occlusions, missing feet, zero vectors, nonfinite values and per-backend equivalence where mathematically justified. A scientific claim requires actual evidence, not just tests against the existing constants.

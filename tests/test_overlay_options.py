@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-import src.skisense as package
+import src.skialyze as package
 from tests.fakes import FakeBackend, FakeTrack, FakeTracker, PipelineHarness, coco_pose, video_module
 
 ROOT = Path(__file__).resolve().parents[1]

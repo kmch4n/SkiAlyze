@@ -32,7 +32,7 @@
 
 ## Task 1: Pure geometry and render transform
 
-**Files:** Create `src/skisense/video_render.py`; add `tests/test_video_render.py` with `Contracts: MOB-02, MOB-03`; leave `ZoomTracker` default methods intact.
+**Files:** Create `src/skialyze/video_render.py`; add `tests/test_video_render.py` with `Contracts: MOB-02, MOB-03`; leave `ZoomTracker` default methods intact.
 
 **Interfaces:**
 
@@ -48,7 +48,7 @@
 
 ## Task 2: Apply the transform before overlays
 
-**Files:** Modify `src/skisense/main.py` drawing helpers and `process_normal_frame`/`process_fast_frame`; add `tests/test_mobile_video_pipeline.py` (`Contracts: MOB-01, MOB-02, MOB-03`). Existing `tests/test_target_selection.py` remains a default-path regression guard.
+**Files:** Modify `src/skialyze/main.py` drawing helpers and `process_normal_frame`/`process_fast_frame`; add `tests/test_mobile_video_pipeline.py` (`Contracts: MOB-01, MOB-02, MOB-03`). Existing `tests/test_target_selection.py` remains a default-path regression guard.
 
 **Interfaces:** Each frame function takes an optional `video_renderer: VideoRenderer = None`. With `None`, execute the existing path; otherwise choose the existing target/pose first in source pixels, obtain one `FrameTransform`, render the raw frame, then draw selected bbox/landmarks using that transform. Return `(output_frame, analysis)` unchanged.
 
@@ -59,7 +59,7 @@
 
 ## Task 3: CLI, output and lifecycle
 
-**Files:** Modify `run.py`, `src/skisense/main.py`; add `tests/test_mobile_video_pipeline.py`; update `README.md` and `README_ja.md`. No new `.env` setting is introduced. Keep all canonical specification text English.
+**Files:** Modify `run.py`, `src/skialyze/main.py`; add `tests/test_mobile_video_pipeline.py`; update `README.md` and `README_ja.md`. No new `.env` setting is introduced. Keep all canonical specification text English.
 
 **Interfaces:** Add `video_format: str = "source"` and `center_person: bool = False` to `process_video` after existing parameters. `run.py` parses `--video-format {source,portrait}` and `--center-person`; both are rejected with `--image`. Writer dimensions and filename come from one options value, before inference.
 
@@ -75,7 +75,7 @@
 - [x] Decode a three-frame synthetic `mp4v` output and assert 720×1280, source FPS and frame count; test geometry/padding and writer unavailability in isolated unit tests. Both real best shots are 720×1280. A synthetic scored best-shot fixture remains untested.
 - [x] Run both owner-supplied clips in normal YOLO26 mode after integrating `main@f56b62d`, inspect selected-person positioning, whole-box fit and panel legibility. The CLI outputs remain silent. Separate H.264/AAC PoC handoff files fully decoded on Windows. Fast-mode real inference is outside this requested PoC; actual phone playback is still required before claiming phone compatibility.
 - [x] Rebase after Issue #37 merged, reconcile changed track eligibility and rerun selection/render tests. Issue #23 remains a separate default-crop issue.
-- [x] Run `git diff --check`, inspect changed files and acceptance criteria, seek independent code/spec review, then create a PR using `.github/pull_request_template.md`. Record exact checks and unverified hardware. Use the repository's gitmoji commit rules. PR [#44](https://github.com/kmch4n/SkiSense/pull/44) merged into `main@f252860` on 2026-11-30.
+- [x] Run `git diff --check`, inspect changed files and acceptance criteria, seek independent code/spec review, then create a PR using `.github/pull_request_template.md`. Record exact checks and unverified hardware. Use the repository's gitmoji commit rules. PR [#44](https://github.com/kmch4n/SkiAlyze/pull/44) merged into `main@f252860` on 2026-11-30.
 
 ## Handoff status
 

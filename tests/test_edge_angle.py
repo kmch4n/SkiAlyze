@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from src.skisense import main as main_module
-from src.skisense import pose_analyzer as pa
-from src.skisense.pose_topology import COCO_17, MHR_BODY
+from src.skialyze import main as main_module
+from src.skialyze import pose_analyzer as pa
+from src.skialyze.pose_topology import COCO_17, MHR_BODY
 
 NAN = float("nan")
 SIZE = 1000  # ROI pixels; landmarks are normalized
