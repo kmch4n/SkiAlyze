@@ -122,7 +122,7 @@ For each successfully decoded frame (`current_frame` starts at 1):
 
 **Observed before #15:** with zoom disabled, the analysis of the **first** pose in YOLOv8x detection order was used, no target bbox or skeleton was drawn, and Deep SORT tracks in active `largest` mode were computed but unused.
 
-A person can be detected but have no usable pose; in that case its bbox may still drive zoom, while the panel is absent. Score zero can be remembered as a candidate but will **not be saved as best_shot.jpg** by final export.
+A person can be detected but have no usable pose; in that case its bbox may still drive zoom, while the panel is absent. No score or best-shot candidate is calculated under [SNS-02](portrait-default-and-score-retirement.md).
 
 ## 5. Fast per-frame algorithm
 
@@ -165,13 +165,13 @@ YOLO26/YOLO11 pose models detect people during full-frame inference. SAM3D has *
 
 **Observed before #16 (`main@2dd88fc` and earlier):** `estimate_full_frame` copied upstream's per-person `bbox`, which in this path is the whole image, into both `bbox` and `detection_bbox`, and its docstring claimed a bundled detector. The log did not state the strategy.
 
-## 6. Exit, best shot and lifecycle
+## 6. Exit and lifecycle
 
-On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the capture, writer and pose backend and destroy OpenCV windows (if the GUI is enabled), all in `finally`. Then save `best_shot.jpg` only if a best frame exists **and `best_score > 0`**; a failed write raises `OutputError`. The first frame attaining the maximum wins (strict `>` comparison). The file is rendered/cropped exactly as the output video frame, not a clean source frame. An interrupted run then raises `ProcessingInterrupted` (exit 130). An unexpected exception keeps the partial outputs, logs `Error:` and is re-raised ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Beyond the writer-open and non-empty-file checks of [§3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract), there is no MP4 validation, no measured inference quality criterion and no per-frame CSV/JSON score history.
+On loop termination, GUI `q` or a `KeyboardInterrupt` in the loop, release the capture, writer and pose backend and destroy OpenCV windows (if the GUI is enabled), all in `finally`. No best-shot file is selected or written ([SNS-02](portrait-default-and-score-retirement.md)). An interrupted run then raises `ProcessingInterrupted` (exit 130). An unexpected exception keeps the partial outputs, logs `Error:` and is re-raised ([output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes)). Beyond the writer-open and non-empty-file checks of [§3.1](output-and-failure-semantics.md#31-annotated-video-writer-contract), there is no MP4 validation or measured inference quality criterion.
 
 Output definitions and failure behaviors: [output-and-failure-semantics.md](output-and-failure-semantics.md). Zoom tracking and crop mathematics: [zoom-and-rendering.md](zoom-and-rendering.md).
 
-**Accepted and implemented on main (PR #44):** Optional portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform. Since #23, default zoomed output uses the same renderer with a scale floor of 1 and no padding. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiAlyze/issues/37) from `main@72ed32a`; default output keeps source dimensions and filenames.
+**Accepted and implemented on main (PR #44):** Portrait output and strict selected-person centering are rendering-only extensions in [mobile-video-and-centering.md](mobile-video-and-centering.md). They keep selection, analysis and frame count in source coordinates. When either option is active, `process_normal_frame` and `process_fast_frame` take a `VideoRenderer` and replace steps 5–6 of §4 with one source-to-output transform. Since #23, zoomed source output uses the same renderer with a scale floor of 1 and no padding. The implementation includes the merged coasting-track correction [#37](https://github.com/kmch4n/SkiAlyze/issues/37) from `main@72ed32a`. [SNS-01](portrait-default-and-score-retirement.md) changes the default output to portrait; explicit source output keeps source dimensions and filenames.
 
 ## 7. Mode-specific acceptance considerations
 

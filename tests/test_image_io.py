@@ -2,7 +2,7 @@
 
 Specification: docs/spec/output-and-failure-semantics.md §1.2.
 
-Contracts: OUT-04
+Contracts: OUT-04, SNS-02
 """
 import os
 import tempfile
@@ -113,7 +113,7 @@ class CallSitesUseTheHelperTest(unittest.TestCase):
         run = harness.run_dirs()[0]
         self.assertIsNotNone(read_image(run / "image_pose.jpg"))
 
-    def test_best_shot_is_written_through_bytes(self):
+    def test_video_does_not_attempt_to_write_best_shot(self):
         harness = PipelineHarness()
         self.addCleanup(harness.cleanup)
         harness.write_stub_video("clip.mp4")
@@ -125,7 +125,7 @@ class CallSitesUseTheHelperTest(unittest.TestCase):
             video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                        target_mode="largest")
         run = harness.run_dirs()[0]
-        self.assertIsNotNone(read_image(run / "best_shot.jpg"))
+        self.assertFalse((run / "best_shot.jpg").exists())
 
 
 if __name__ == "__main__":

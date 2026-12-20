@@ -215,7 +215,7 @@ SAM3D_HF_REPO = _get_str(
     'SKIALYZE_SAM3D_HF_REPO', 'facebook/sam-3d-body-dinov3',
     valid_options=['facebook/sam-3d-body-dinov3', 'facebook/sam-3d-body-vith'],
 )
-# Toggle the hand-refinement decoder. SkiAlyze does not score hand
+# Toggle the hand-refinement decoder. SkiAlyze does not evaluate hand
 # joints, so the cheaper body-only inference path is the default.
 SAM3D_USE_HAND_REFINE = _get_bool('SKIALYZE_SAM3D_USE_HAND_REFINE', False)
 

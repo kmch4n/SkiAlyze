@@ -4,16 +4,20 @@
 
 ## 1. File-system contract
 
+**Accepted later change:** [SNS-01/02](portrait-default-and-score-retirement.md) makes portrait video the default and retires `best_shot.jpg` generation. The source-size and best-shot rows below record the pre-change output contract; after implementation, omitted format writes `video_pose_portrait.mp4` or `video_pose_fast_portrait.mp4` plus the source copy, while explicit source keeps its legacy MP4 name. No run writes a new best shot.
+
+**Implemented optional export:** [SNS-03](sns-export.md) defines the additional `video_pose_sns.mp4` or `video_pose_fast_sns.mp4` only when requested. It also defines tool preflight, atomic publication, validation, and export-failure behavior; ordinary `mp4v` runs remain unchanged.
+
 `PROJECT_ROOT` is derived from the `config.py` source location, independent of the current shell working directory. Standard directories are `models/`, `input/`, and `output/`; empty tracked `.gitkeep` files ensure the folders exist in a clean checkout. Generated model files, input data and output media are git-ignored.
 
 | Mode | Output directory | Files written or copied |
 | --- | --- | --- |
-| Normal video | `output/YYYYMMDD_HHMMSS[_N]/` | `video_pose.mp4`, source copied as `video<ext>`, conditional `best_shot.jpg` |
-| Fast video | Same pattern | `video_pose_fast.mp4`, source copied as `video<ext>`, conditional `best_shot.jpg` |
+| Normal video | `output/YYYYMMDD_HHMMSS[_N]/` | `video_pose_portrait.mp4` by default (`video_pose.mp4` with explicit source), source copied as `video<ext>` |
+| Fast video | Same pattern | `video_pose_fast_portrait.mp4` by default (`video_pose_fast.mp4` with explicit source), source copied as `video<ext>` |
 | Still image | Same pattern | `image_pose.jpg`, source copied as `image<ext>` |
 | Model comparison | `output/comparison_YYYYMMDD_HHMMSS[_N]/` | `index.html`, `results.json`, `frame_NNNNNN_comparison.jpg`, `frame_NNNNNN_<model>.jpg` for completed model calls |
 
-**Accepted and implemented on main (PR #44):** An explicit portrait CLI render uses `video_pose_portrait.mp4` or `video_pose_fast_portrait.mp4` at 720×1280, while retaining the conditional `best_shot.jpg`; the source copy follows §1.1. The compatibility and writer-failure rules are in [mobile-video-and-centering.md §4](mobile-video-and-centering.md#4-output-errors-and-limits-mob-03); the table above describes the default source-size behavior.
+**Historical PR #44 behavior:** An explicit portrait CLI render used `video_pose_portrait.mp4` or `video_pose_fast_portrait.mp4` at 720×1280 and retained the conditional `best_shot.jpg`. [SNS-01/02](portrait-default-and-score-retirement.md) makes portrait the default and retires that still-image artifact. The source copy and writer-failure rules remain in [mobile-video-and-centering.md §4](mobile-video-and-centering.md#4-output-errors-and-limits-mob-03).
 
 ### 1.1 Run directories and source copies (OUT-03)
 
@@ -39,6 +43,8 @@ Inputs can be relative to `input/` or absolute paths.
 Video output uses OpenCV `mp4v` with source FPS and dimensions. Best-shot JPEGs and annotated still-image JPEGs request quality 95. No audio stream is copied into the generated MP4 by the frame-based writer. The source-video copy is independent of annotated output.
 
 ## 2. Normal successful output behavior
+
+**Historical baseline:** The best-shot selection and write behavior below is retired by [SNS-02](portrait-default-and-score-retirement.md#2-aggregate-score-retirement-sns-02). After implementation, successful and interrupted runs finalize their annotated video and source copy without selecting or writing a best shot. Existing output directories are left untouched.
 
 Video captures frames until EOF or optional GUI interruption (`q`); it writes each processed frame to the writer. The best shot retains the **first** frame with a strictly maximal score observed so far, and is exported only when the final best score is **positive**. If no positive score occurs, the source copy and MP4 may still exist but no `best_shot.jpg` is produced. There is no per-frame score JSON, CSV, sidecar metadata or score-version identifier in the normal run. A `--ski-trajectory` run additionally writes `ski_trajectory.json` (ski positions only, no scores) and `ski_panorama_segNN.jpg` ([ski-trajectory.md §6](ski-trajectory.md#6-outputs-and-logging-ski-05)); two-pass runs follow [video-processing.md §8](video-processing.md#8-two-pass-rendering-vid-09) for interrupts and failures.
 
@@ -94,7 +100,7 @@ Exceptions live in `src/skialyze/errors.py`. Each class carries the `exit_code` 
 | `ConfigurationError` | A configuration value that would be used is invalid; currently an unknown `SKIALYZE_POSE_BACKEND` with no explicit backend ([cli-and-configuration §3.1](cli-and-configuration.md#31-value-parsing-and-diagnostics-cfg-01)). Raised before input validation and model loading | 1 |
 | `InputError` | The input file is missing, cannot be opened or decoded, or has invalid metadata (FPS not finite or ≤ 0, width or height ≤ 0) | 1 |
 | `UnsupportedModeError` | The selected backend cannot run the requested mode (for example `--fast` without `estimate_full_frame`) | 1 |
-| `OutputError` | An expected output could not be written: the input copy, the annotated image, `best_shot.jpg` | 1 |
+| `OutputError` | An expected output could not be written: the input copy or annotated image | 1 |
 | `VideoOutputError(OutputError)` | The annotated video could not be produced (§3.1); also importable from `skialyze.main` | 1 |
 | `ProcessingInterrupted` | The user stopped a video run (GUI `q` or Ctrl+C) | 130 |
 

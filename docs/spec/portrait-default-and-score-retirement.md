@@ -1,0 +1,28 @@
+# Portrait default and score retirement
+
+**Status:** Accepted and implemented, 2026-12-20, by the repository owner; CPU/mock verified by the 540-test Windows `.venv` suite. Real ski footage and platform playback were not rerun for this change. **Observed before this change:** `run.py` and `process_video()` defaulted to source-size video; source-size video and still images displayed an aggregate 0–100 score; `analyze_ski_pose()` computed `score` and `score_version`; video ranked frames by score and conditionally wrote `best_shot.jpg`. Portrait video already used two information columns without displaying the score, but still computed it. This contract supersedes those behaviors; historical descriptions and evidence elsewhere remain historical.
+
+## 1. Product behavior (SNS-01)
+
+Video analysis defaults to the existing 720×1280 portrait renderer, stabilized in normal mode under the existing rules, with the existing two-column posture/turn/edge presentation. An explicit `--video-format source` or `process_video(video_format="source")` retains source dimensions, framing rules, and `video_pose.mp4` / `video_pose_fast.mp4` names. Omitted format writes `video_pose_portrait.mp4` / `video_pose_fast_portrait.mp4`; the Python API default is also `portrait`. Explicit format with `--image` remains an argparse error. This changes no model, device, detection, tracking, target selection, coordinate transform, frame rate, or frame count. Existing `--fast`, `--center-person`, zoom, stabilization, and overlay constraints still apply. The portrait safe area and 29-frame hold / 30th-frame reset remain as specified in the mobile and zoom contracts. Missing pose never reuses stale metrics or changes target identity.
+
+This default concerns the **canvas and UI**. The built-in writer remains `mp4v` with source FPS and no audio; neither the new default nor its filename promises a platform-ready H.264/AAC export. No automatic input trimming, music, captions, or publishing is added.
+
+## 2. Aggregate score retirement (SNS-02)
+
+`analyze_ski_pose()` returns angle measurements, their existing per-metric evaluation statuses, centers, edge indicators, and lean indicators, but does not calculate or return `score` or `score_version`. This is an intentional Python return-shape compatibility break; callers requiring those fields must migrate. The existing angle thresholds and `good` / `warning` / `bad` / `info` statuses remain for per-metric feedback, including the portrait column status marks. No numeric aggregate, score color, score bar, or score label is rendered in source-size video, portrait video, or still images. Missing or invalid geometry remains `N/A` under the existing rules. The score is not replaced by a different unvalidated rank or grade.
+
+Video no longer selects a highest-scoring frame or writes `best_shot.jpg`, including on interruption. The annotated video and copied source remain, with existing writer, interruption, cleanup, and error rules except for the retired best-shot write failure path. Still images continue to write `image_pose.jpg`. `compare.py` and its score-free `results.json` remain unchanged. Historical output directories may still contain `best_shot.jpg`; no migration or deletion of existing files occurs.
+
+The accepted pose-only Web alpha already omits numeric scoring and retains its fixed nullable score fields as `null` for schema compatibility. Broader proposed Web score/timeline/candidate promises are withdrawn; a future validated scoring feature needs a separate accepted, versioned contract. The UI may continue to show individual estimated angles and turn/edge indicators, with their measurement limitations.
+
+## 3. Acceptance and evidence plan (SNS-01, SNS-02)
+
+Define or update deterministic tests before runtime edits:
+
+1. CLI omission and Python API omission select portrait; explicit source selects source. Test normal and fast modes, `longest` and `largest` where the orchestration harness supports them, `--center-person`, zoom on/off, and the existing invalid `--image --video-format` case. Assert 720×1280, portrait filename, source FPS/frame count, and no target or overlay coordinate regression. The existing stabilization eligibility rules remain in force.
+2. Unit-test `analyze_ski_pose()` with 2D COCO and 3D MHR topologies, valid, missing, degenerate, and non-finite landmarks. Assert angle/evaluation/edge/lean data and N/A semantics; assert `score` and `score_version` are absent. Keep shoulder geometry and threshold boundary tests, while retiring tests that assert an aggregate score.
+3. Mock video, still-image, and panel rendering for source and portrait. Assert no aggregate score drawing or `best_shot.jpg` in success, missing-pose, and interrupted runs; verify source and portrait panels keep their respective measured values, and the portrait turn/edge history remains frame-aligned. Retire tests specific to best-shot write failure and preserve all other writer/cleanup failure checks.
+4. Run `python -m unittest discover -s tests -v`, the static compile and docs-link/traceability checks, and decode a small generated MP4 for size/FPS/frame count. Record any dependency-limited checks. Real YOLO26 ski footage must be reviewed for portrait framing, both skis and turn/edge legibility before claiming visual suitability; SAM3D, device-specific performance, phone playback, and social-platform upload remain unverified until run separately.
+
+Update `verification-matrix.md`, CLI help, README, and affected Web proposals in the same change. This is a breaking default and Python result contract change; do not reinterpret historical score evidence as validation of the new behavior.

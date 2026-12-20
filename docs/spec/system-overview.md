@@ -1,5 +1,7 @@
 # System overview and architecture
 
+**Accepted later change:** [SNS-01/02](portrait-default-and-score-retirement.md) makes portrait video the default and retires the aggregate score and best-shot artifact. Source-size default, score-panel, and best-shot descriptions below are the observed baseline until implementation; angle and turn/edge feedback remain.
+
 **Status:** Observed as-is at `main@f95d68c`. **Primary code:** `run.py`, `compare.py`, `src/skialyze/`.
 
 **Future direction:** The owner has selected a local Web interface. See [Web product requirements](web/product.md) and [Web architecture](web/architecture-and-api.md) for the proposed target; the architecture below remains the observed CLI implementation.
@@ -59,7 +61,7 @@ The graph is conceptual, not a promise that all modes run each stage. Target sel
 
 Regular processing backends are `yolo26` (default), `yolo11`, and `sam3d`; `rtmw3d` is **comparison-only**. Device and dependency constraints are in [pose-backends-and-data-contracts.md](pose-backends-and-data-contracts.md).
 
-Video output defaults to the decoded source dimensions. The opt-in `--video-format portrait` and `--center-person` options change only the rendered canvas and its filename, never detection, target choice, analysis or frame count; their contract is [mobile-video-and-centering.md](mobile-video-and-centering.md). The opt-in `--ski-trajectory` ([ski-trajectory.md](ski-trajectory.md)) and `--stabilize` ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) options make a normal-mode run two-pass ([video-processing.md §8](video-processing.md#8-two-pass-rendering-vid-09)): pass 1 analyses every frame, pass 2 renders. They do not change detection, target choice, analysis or frame count either.
+Video output defaults to a 720×1280 portrait canvas under [SNS-01](portrait-default-and-score-retirement.md); explicit `--video-format source` preserves decoded source dimensions. `--center-person` changes the rendered framing. Neither option changes detection, target choice, analysis or frame count; the geometry contract is [mobile-video-and-centering.md](mobile-video-and-centering.md). `--ski-trajectory` ([ski-trajectory.md](ski-trajectory.md)) and eligible portrait stabilization ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) make a normal-mode run two-pass ([video-processing.md §8](video-processing.md#8-two-pass-rendering-vid-09)): pass 1 analyses every frame, pass 2 renders. They do not change detection, target choice, analysis or frame count either.
 
 ## 5. Component ownership
 

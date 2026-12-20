@@ -33,8 +33,9 @@ See `docs/pose_backends.md` and `docs/pose_comparison.md`.
 
 - Treat discussion, review, diagnosis, and design consultation as
   read-only unless the user explicitly asks for implementation.
-- Do not run `git add`, `git commit`, or `git push` unless the user
-  explicitly asks.
+- Agents may stage, commit, and push verified, task-related changes to the
+  current branch at their discretion without separate permission. Leave
+  unrelated working-tree changes out of those commits.
 - Prefer surgical edits. Do not rewrite large files unless the structure
   is genuinely being improved.
 

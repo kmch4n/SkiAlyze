@@ -3,7 +3,7 @@
 Specification: docs/spec/video-processing.md §3.4 and
 docs/spec/output-and-failure-semantics.md §3.2 rule 5.
 
-Contracts: VID-08, OUT-02
+Contracts: VID-08, OUT-02, SNS-02
 """
 import unittest
 from unittest.mock import MagicMock, patch
@@ -196,7 +196,7 @@ class FastPipelineTest(unittest.TestCase):
 
 class InterruptAndOutputFailureTest(unittest.TestCase):
 
-    def test_output_failure_wins_and_the_interruption_is_logged(self):
+    def test_interruption_does_not_write_best_shot(self):
         harness = PipelineHarness()
         self.addCleanup(harness.cleanup)
         harness.write_stub_video("clip.mp4")
@@ -208,20 +208,15 @@ class InterruptAndOutputFailureTest(unittest.TestCase):
                 raise KeyboardInterrupt
             return [coco_pose(TARGET, {"angles": {}, "evaluations": {}, "score": 60})]
 
-        real_write = video_module.write_image
         with harness.video(FakeBackend(estimate_full_frame=estimate_full_frame),
-                           frame_count=4, draw_info_panel=lambda *_a, **_k: None), \
-                patch.object(video_module, "write_image",
-                             side_effect=lambda path, *a, **k: False
-                             if str(path).endswith("best_shot.jpg") else real_write(path, *a, **k)):
-            with self.assertRaises(skialyze_errors.OutputError) as ctx:
+                           frame_count=4, draw_info_panel=lambda *_a, **_k: None):
+            with self.assertRaises(skialyze_errors.ProcessingInterrupted) as ctx:
                 video_module.process_video(video_file="clip.mp4", fast_mode=True,
                                            target_mode="largest")
-        self.assertNotIsInstance(ctx.exception, skialyze_errors.ProcessingInterrupted)
+        self.assertEqual(ctx.exception.exit_code, 130)
+        self.assertFalse((harness.run_dirs()[0] / "best_shot.jpg").exists())
         logs = "\n".join(harness.logs)
-        error_at = logs.index("Error: could not write the best shot")
-        interrupted_at = logs.index("処理が中断されました")
-        self.assertLess(error_at, interrupted_at)
+        self.assertIn("処理が中断されました", logs)
         self.assertNotIn("処理が完了しました", logs)
 
 

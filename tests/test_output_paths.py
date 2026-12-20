@@ -140,6 +140,7 @@ class ProcessVideoOutputTest(_Pipeline, unittest.TestCase):
         with self.harness.video(FakeBackend(), frame_count=2):
             video_module.process_video(
                 video_file=name, fast_mode=True, target_mode="largest",
+                video_format="source",
             )
 
     def test_mov_source_keeps_its_extension_in_a_fresh_directory(self):

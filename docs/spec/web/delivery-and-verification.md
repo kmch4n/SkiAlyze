@@ -2,6 +2,8 @@
 
 **Status: Proposed (to-be) for the broader release; first Windows alpha contract Accepted (to-be), implementation and verification pending.** The accepted [alpha contract](alpha-implementation-contract.md), [API schema](alpha-openapi.yaml), [SQLite schema](alpha-schema.sql) and [implementation plan](alpha-implementation-plan.md) define the first coding handoff. This plan supplements [change-protocol.md](../change-protocol.md) and [verification-matrix.md](../verification-matrix.md). A docs PR establishes a reviewable target, not runtime evidence.
 
+**Score amendment:** [SNS-02](../portrait-default-and-score-retirement.md) withdraws the broader-release aggregate scoring and score-timeline acceptance work below. The pose-only alpha remains unchanged. Any later scoring work needs its own accepted contract and evidence plan.
+
 ## Sequenced delivery (WEB-V01)
 
 | Stage | Deliverable | Exit gate |

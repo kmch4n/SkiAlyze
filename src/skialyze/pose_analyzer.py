@@ -6,10 +6,6 @@ from typing import Dict, Optional
 
 from .pose_topology import MHR_BODY, PoseTopology
 
-# Scoring semantics revision (docs/spec/pose-scoring.md §7). Revision 3
-# makes degenerate and non-finite geometry N/A (Issue #25).
-SCORE_VERSION = 3
-
 # Landmarks commonly occluded in ski poses; re-exported for callers that
 # import this constant directly.
 LEG_LANDMARK_INDICES = MHR_BODY.leg_indices
@@ -189,7 +185,7 @@ def edge_angles(landmarks, width, height, topology: PoseTopology,
     """Per-leg signed edge-angle indicator (docs/spec/edge-angle.md §2).
 
     Always 2D, also for 3D topologies, so values stay comparable across
-    backends. Not graded: it never affects the score.
+    backends. It does not affect the per-angle evaluations.
     """
     points = _visible_points(landmarks, width, height, topology,
                              {name: visibility_threshold_legs for name in LEG_POINTS})
@@ -307,7 +303,7 @@ def analyze_ski_pose(
             possible (requires ``topology.has_foot``).
 
     Returns:
-        dict with angles / evaluations / score / shoulder_center and the
+        dict with angles / evaluations / shoulder_center and the
         ungraded per-leg ``edge`` indicator and body ``lean``
     """
     if len(landmarks) < topology.num_landmarks:
@@ -322,7 +318,6 @@ def analyze_ski_pose(
     results = {
         'angles': {},
         'evaluations': {},
-        'score': 0,
     }
 
     # 2D image-plane points: used for shoulder tilt, zoom targets, and
@@ -415,16 +410,10 @@ def analyze_ski_pose(
     }
 
     evaluations = {}
-    score_total = 0
-    score_count = 0
-
     def _grade(angle_value, evaluator_fn, key):
-        nonlocal score_total, score_count
         if angle_value is not None:
             status, label = evaluator_fn(angle_value)
             evaluations[key] = {'status': status, 'label': label}
-            score_total += 100 if status == 'good' else (50 if status == 'warning' else 0)
-            score_count += 1
         else:
             evaluations[key] = {'status': 'info', 'label': 'N/A'}
 
@@ -450,8 +439,6 @@ def analyze_ski_pose(
         torso_center = hip_center
 
     results['evaluations'] = evaluations
-    results['score'] = int(score_total / score_count) if score_count > 0 else 0
-    results['score_version'] = SCORE_VERSION
     results['shoulder_center'] = shoulder_center
     results['hip_center'] = hip_center
     results['torso_center'] = torso_center

@@ -149,7 +149,6 @@ def process_image(
                     topology=landmarks_entry.get("topology", MHR_BODY),
                 )
                 draw_info_panel(output_frame, analysis)
-                log_message(f"姿勢スコア: {analysis['score']}/100")
             else:
                 log_message("骨格推定に失敗しました。bbox のみ描画します。")
 

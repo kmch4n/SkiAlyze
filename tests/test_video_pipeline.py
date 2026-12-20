@@ -28,7 +28,7 @@ def _pose(frame, bbox):
 
 class NormalVideoSmokeTest(unittest.TestCase):
 
-    def test_tracked_target_is_scored_and_the_video_is_written(self):
+    def test_tracked_target_is_analyzed_and_the_video_is_written(self):
         harness = PipelineHarness()
         self.addCleanup(harness.cleanup)
         harness.write_stub_video("clip.mp4")
@@ -41,11 +41,13 @@ class NormalVideoSmokeTest(unittest.TestCase):
             create_deepsort_tracker=lambda _device: tracker,
             draw_info_panel=lambda _frame, analysis, **_kw: panels.append(analysis),
         ):
-            video_module.process_video(video_file="clip.mp4", target_mode="largest")
+            video_module.process_video(video_file="clip.mp4", target_mode="largest",
+                                       video_format="source")
 
         self.assertEqual(backend.estimate_calls, [TARGET] * 4)
         self.assertEqual(tracker.update_calls, 4)
-        self.assertEqual([a["score"] for a in panels], [60] * 4)
+        self.assertEqual(len(panels), 4)
+        self.assertTrue(all(a is not None for a in panels))
         self.assertTrue(backend.closed)
         self.assertEqual(len(harness.captures), 1)
         self.assertTrue(harness.captures[0].released)
@@ -54,7 +56,7 @@ class NormalVideoSmokeTest(unittest.TestCase):
         annotated = runs[0] / "video_pose.mp4"
         self.assertTrue(annotated.is_file())
         self.assertGreater(annotated.stat().st_size, 0)
-        self.assertTrue((runs[0] / "best_shot.jpg").is_file())
+        self.assertFalse((runs[0] / "best_shot.jpg").exists())
 
 
 if __name__ == "__main__":

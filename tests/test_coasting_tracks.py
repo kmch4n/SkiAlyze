@@ -146,9 +146,10 @@ class CoastingInPipelineTest(unittest.TestCase):
             FakeBackend(estimate=estimate), frame_count=len(frames), width=W, height=H,
             run_yolo_detection=MagicMock(side_effect=[[BIG, SMALL]] + [[SMALL]] * 7),
             create_deepsort_tracker=lambda _d: tracker, TARGET_COAST_FRAMES=5,
-            draw_info_panel=lambda _f, a: labels.append(a["label"] if a else None),
+            draw_info_panel=lambda _f, a, **_kwargs: labels.append(a["label"] if a else None),
         ):
-            video_module.process_video(video_file="clip.mp4", target_mode="largest")
+            video_module.process_video(video_file="clip.mp4", target_mode="largest",
+                                       video_format="source")
         # Frame 1: big matched. Frames 2-6: big coasting within grace, no pose.
         # Frames 7-8: grace exceeded, switch to the visible small person.
         self.assertEqual(labels, ["big"] + [None] * 5 + ["small", "small"])

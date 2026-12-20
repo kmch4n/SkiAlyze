@@ -220,6 +220,7 @@ class Sam3dFastPipelineTest(unittest.TestCase):
                            height=self.BIG_H, **overrides):
             video_module.process_video(
                 video_file="clip.mp4", fast_mode=True, target_mode=target_mode,
+                video_format="source",
             )
         return drawn, panels
 
@@ -238,7 +239,7 @@ class Sam3dFastPipelineTest(unittest.TestCase):
         self.assertLessEqual(
             video_module.bbox_iou(planned, (0, 0, self.BIG_W, self.BIG_H)), 0.05)
         drawn, panels = self._run("longest", plan=plan)
-        # The matched pose is drawn with its own keypoint box and scored.
+        # The matched pose is drawn with its own keypoint box and analyzed.
         self.assertEqual(drawn, [SKELETON_BOX] * 2)
         self.assertEqual(len(panels), 2)
         self.assertTrue(all(analysis is not None for analysis in panels))

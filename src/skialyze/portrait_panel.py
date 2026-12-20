@@ -288,30 +288,31 @@ def _left_content(analysis: dict) -> Image.Image:
 
 
 def _right_content(analysis: dict, history: Optional[LeanHistory]) -> Image.Image:
-    """Lean: turn count, edge-angle indicators, inclination and the edge trace."""
+    """Lean: turn count and trace, then edge angle and inclination."""
     column = _Column()
     column.turn_row(history)
+    column.trace_row(history)
     column.edge_row(analysis.get("edge") or {})
     column.indicator_row("Inclination", _lean(analysis, "inclination"), glyph=True)
-    column.trace_row(history)
     return column.finish()
 
 
 @lru_cache(maxsize=8)
-def _rounded_mask(width: int, height: int) -> np.ndarray:
+def _rounded_mask(width: int, height: int, radius: int = CORNER_RADIUS) -> np.ndarray:
     """Boolean ``(height, width, 1)`` mask of a column's rounded rectangle."""
     image = Image.new("L", (width, height), 0)
-    ImageDraw.Draw(image).rounded_rectangle((0, 0, width - 1, height - 1), CORNER_RADIUS, fill=255)
+    ImageDraw.Draw(image).rounded_rectangle((0, 0, width - 1, height - 1), radius, fill=255)
     return (np.asarray(image) > 0)[..., None]
 
 
-def _composite(frame: np.ndarray, left: int, content: Image.Image) -> None:
+def _composite(frame: np.ndarray, left: int, content: Image.Image,
+               top: int = PANEL_TOP, radius: int = CORNER_RADIUS) -> None:
     """Put one column's frosted ground and content on the frame in place."""
-    bottom = min(PANEL_TOP + content.height, frame.shape[0])
-    right = min(left + COLUMN_WIDTH, frame.shape[1])
-    if bottom <= PANEL_TOP or right <= left:
+    bottom = min(top + content.height, frame.shape[0])
+    right = min(left + content.width, frame.shape[1])
+    if bottom <= top or right <= left:
         return
-    region = frame[PANEL_TOP:bottom, left:right]
+    region = frame[top:bottom, left:right]
     height, width = region.shape[:2]
 
     # Frosted ground: blur (at quarter resolution, for speed) and tint, inside
@@ -324,7 +325,7 @@ def _composite(frame: np.ndarray, left: int, content: Image.Image) -> None:
     tint[:] = GLASS[::-1]
     glass = cv2.addWeighted(blurred, 1 - GLASS_ALPHA, tint, GLASS_ALPHA, 0)
     ground = region.copy()
-    np.copyto(ground, glass, where=_rounded_mask(width, height))
+    np.copyto(ground, glass, where=_rounded_mask(width, height, radius))
 
     image = Image.fromarray(cv2.cvtColor(ground, cv2.COLOR_BGR2RGBA))
     image.alpha_composite(content.crop((0, 0, width, height)))
@@ -341,3 +342,24 @@ def draw_portrait_info_panel(frame: np.ndarray, analysis: Optional[dict],
         return
     _composite(frame, LEFT_COLUMN[0], _left_content(analysis))
     _composite(frame, RIGHT_COLUMN[0], _right_content(analysis, history))
+
+
+def draw_source_info_panel(frame: np.ndarray, analysis: Optional[dict],
+                           history: Optional[LeanHistory]) -> None:
+    """Draw portrait-style columns along the edges of source-size video."""
+    if analysis is None:
+        return
+    height, width = frame.shape[:2]
+    scale = min(width / 720, height / 720)
+    column_width = max(1, round(COLUMN_WIDTH * scale))
+    margin = round(LEFT_COLUMN[0] * scale)
+    top = round(PANEL_TOP * scale)
+    radius = max(1, round(CORNER_RADIUS * scale))
+    for left, content in (
+        (margin, _left_content(analysis)),
+        (width - margin - column_width, _right_content(analysis, history)),
+    ):
+        resized = content.resize(
+            (column_width, max(1, round(content.height * scale))), Image.Resampling.LANCZOS,
+        )
+        _composite(frame, left, resized, top, radius)

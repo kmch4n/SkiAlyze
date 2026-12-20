@@ -1,5 +1,7 @@
 # Zoom, target continuity and rendering
 
+**Accepted later change:** [SNS-01/02](portrait-default-and-score-retirement.md) makes portrait the video default and removes aggregate score calculation and display, including the source-size and still-image panels. The historical score and best-shot statements below describe the observed implementation before that change; geometry, per-metric evaluations, and the portrait columns remain.
+
 **Status:** Observed as-is; target selection and zoom-off overlays are Accepted under [#15](https://github.com/kmch4n/SkiAlyze/issues/15); default zoom framing (§8) is Accepted under [#23](https://github.com/kmch4n/SkiAlyze/issues/23). Since #23, `process_video` no longer uses `ZoomTracker`: §§2–5 describe that class, which remains as a compatibility API, and the drawing helpers used by still images and direct `process_*_frame` callers. **Code:** `src/skialyze/zoom_tracker.py`, `target_selection.py`, drawing helpers in `main.py`, `pose_topology.py`.
 
 ## 1. Responsibilities and coordinate spaces
@@ -48,10 +50,12 @@ Legacy `zoom_scale`, `smoothing` and `padding` constructor/config values are sto
 
 ## 5. Overlay behavior
 
+**Source-video amendment (PNL-02).** The old source-size panel described below is replaced by [§12](#12-source-size-video-columns-pnl-02) for video. Its remaining still-image behavior is unchanged. The score descriptions in this section are historical under SNS-02.
+
 - `draw_target_overlay` uses `entry["detection_bbox"]` for its rectangle if a pose entry exists, otherwise the selected target bbox. It renders only the **selected** target.
 - `draw_bbox_on_zoomed_frame` computes transformed top-left and bottom-right corners; if **either corner is outside the crop**, the entire rectangle is omitted. Partial-clipping of a rectangle is not implemented.
 - `draw_landmarks_on_zoomed_frame` uses `PoseTopology.connections` and visibility thresholds to draw green BGR lines and red BGR dots. Each connection is skipped if either endpoint is unavailable or outside the crop. Individual points outside the crop are skipped; other points may still render.
-- `draw_info_panel` places a semitransparent black panel at top-left, scales dimensions/fonts by `frame_width/1280`, renders knees/hips/shoulder/ankles and the per-leg edge-angle indicator ([edge-angle.md §3](edge-angle.md#3-display-edge-02)), and places the score below. Metric status controls color: good green, warning yellow, bad red, unavailable white. The panel returns without drawing if `analysis is None`. Portrait output draws the two information columns of [§11](#11-portrait-information-columns-pnl-01) instead; the rest of this section describes the source-size and still-image panel.
+- **Historical source-video panel:** `draw_info_panel` placed a semitransparent black panel at top-left, scaled dimensions/fonts by `frame_width/1280`, rendered knees/hips/shoulder/ankles and the per-leg edge-angle indicator ([edge-angle.md §3](edge-angle.md#3-display-edge-02)), and placed the score below. Source-size video now draws the columns in [§12](#12-source-size-video-columns-pnl-02); still images retain the top-left panel without a score. Panels return without drawing when `analysis is None`.
 - The panel displays **`N/A` from evaluations**, not the sentinel `0.0` stored in `angles`. Score text is green when >=70, yellow for 40..69 and red below 40; this **UI color threshold is separate from the per-angle good/warning/bad thresholds**.
 - No timestamp, pose-confidence ribbon, loss-of-track label, turn-phase marker or per-person table is rendered.
 
@@ -77,7 +81,7 @@ The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defi
 2. **Centre.** The selected pose's torso centre when available, otherwise the visible box midpoint (unchanged). The selected box is the matched frame's original detection, or the Kalman prediction on a coasting frame ([video-processing.md §3.3](video-processing.md#33-selected-box-geometry-matched-detection-or-prediction), [#70](https://github.com/kmch4n/SkiAlyze/issues/70)), so on matched frames the framed box is the rectangle that the overlay draws.
 3. **Per-axis fit with a 5% margin.** The scale is capped so that, measured from the chosen centre, every edge of the visible box maps inside the safe rectangle `[0.05·W, 0.95·W] × [0.05·H, 0.95·H]` of the output (the same cap as mobile-video-and-centering.md §3).
 4. **No zoom-out and no padding.** The final scale is floored at **1**. When even scale 1 cannot keep the margin (a box larger than 90% of the frame on an axis, or an off-centre torso near the frame edge), the output shows the whole frame; the box can then touch the frame edge, but it is never cropped because the visible box lies inside the source. The crop is then shifted to lie fully inside the source frame, so no black padding is rendered. The shift can reduce the margin on the side of a frame edge to zero, but it keeps the whole visible box inside the crop.
-5. **Overlays.** The image, target rectangle and skeleton use the same source-to-output transform. A target rectangle that extends beyond the output is clipped to the output and drawn, not omitted. Landmarks outside the source or output are skipped (unchanged). The information panel is the existing source-size panel.
+5. **Overlays.** The image, target rectangle and skeleton use the same source-to-output transform. A target rectangle that extends beyond the output is clipped to the output and drawn, not omitted. Landmarks outside the source or output are skipped (unchanged). Source-size video uses the information columns in [§12](#12-source-size-video-columns-pnl-02).
 6. **Target loss.** With no usable selected box, the last rendered crop rectangle (not only its centre and scale; #63) is reused for missing-frame counts 1–29, and count 30 resets to the frame centre at scale 1 (unchanged timing). A new usable box resets the count.
 7. **Edge cases.** A selected box that is non-finite, empty or entirely outside the frame counts as missing and produces no analysis for that frame. This follows the existing selection contract ([video-processing.md §3.2](video-processing.md#32-usable-tracks-and-coasting-grace)), so a usable target is never dropped by this rule.
 
@@ -100,6 +104,8 @@ The separate [mobile-video-and-centering.md](mobile-video-and-centering.md) defi
 3. **Zoom in rather than pad.** `fit_w = min(2cx, 2(W−cx), 2cy·a, 2(H−cy)·a)` is the widest crop centred on the chest that stays inside the source. `feet_w = max(feet_y − cy, 0) / 0.45 · a`, where `feet_y` is the bottom of the selected box, is the narrowest crop that keeps the feet in the upper 95 % of the output with the chest centred (`0` without a box). The width target is `min(want_w, max(fit_w, want_w / SKIALYZE_STABILIZE_MAX_EXTRA_ZOOM, feet_w))`.
 4. **Smooth the zoom.** `log(width)` is smoothed per run of frames with the same segment and target identity (a missing target keeps the last identity) by the cubic smoothing spline with `λ = (SKIALYZE_STABILIZE_ZOOM_SEC × fps)⁴`, for runs of at least 6 frames.
 5. **Final crop.** `w = min(max(smoothed width, feet_w), base_w)`, `h = w / a`, centred on `(cx, cy)` and then clamped inside the source. No black padding is ever rendered. Only when rule 3's limits or the clamp bind does the chest move off centre.
+
+**Opening-frame crop (STAB-03, accepted and implemented 2026-12-20).** In a two-pass stabilized portrait run, if frame 1 has no selected identity or chest, frame 2 has a selected identity and usable chest, and both frames belong to the same camera segment, render frame 1 with frame 2's final stabilized crop. This changes framing pixels only: frame 1 retains no selected target, pose, skeleton or panel. Do not borrow a crop across a camera-segment boundary, from a missing frame 2, or for a later target-loss interval. Explicit one-pass portrait, source-size output, fast mode and still images keep their existing framing. The crop remains inside the source with the output aspect and leaves FPS, frame count and audio unchanged. A different person could be visible in frame 1; the crop does not assert target identity. Synthetic tests cover the positive and negative conditions. On a two-second Paul Lorenz clip, the first frame's skier and both skis were visible after the change, with no opening crop jump; other clips and phone displays remain unverified.
 
 **Settings.**
 
@@ -135,6 +141,8 @@ They change rendered pixels of the video and `best_shot.jpg` only. Analysis, sco
 
 **Ground.** The frame region under each column is blurred (a Gaussian of σ = 3.5 px at quarter resolution, about σ = 14 px at full resolution) and blended with glacier blue `#10283A` at 59 % opacity, inside a rectangle with 14 px rounded corners (16 px before the columns became compact) and a 1 px light rim (`#BEE1F0` at 27 %). The frosted ground keeps the columns legible over both sky and snow without a black box.
 
+**Accepted and implemented, 2026-12-20: right-column priority.** The right column orders `Turn` → `Edge, last 3 s` → `Edge angle` → `Inclination`, placing the turn and its recent movement before individual estimates. Previously it ordered `Turn` → `Edge angle` → `Inclination` → `Edge, last 3 s`. Every row keeps its existing height and top anchor when its value is missing so the trace and lower rows do not jump between adjacent frames. Missing data remains an explicit dash or empty trace under the existing rules; no unavailable measurement is carried forward or invented. Column widths, margins, frosted treatment, font sizes, safe rectangle and central footage are unchanged. Only row pixels inside the right column change; analysis, turn history, output dimensions and filenames do not.
+
 **Rows.** Every label is a plain English phrase in sentence case:
 
 | Column | Label | Values | Status mark |
@@ -145,9 +153,9 @@ They change rendered pixels of the video and `best_shot.jpg` only. Analysis, sco
 | left | `Shoulder tilt` | the absolute shoulder tilt | one |
 | left | `Angulation` | the signed angulation ([edge-angle.md §4](edge-angle.md#4-body-lean-edge-03)) | none: not graded |
 | right | `Turn` | the turn count and the screen side, `left` or `right` ([edge-angle.md §5](edge-angle.md#5-turn-count-and-edge-trace-edge-04)) | none |
+| right | `Edge, last 3 s` | the edge trace of [edge-angle.md §5](edge-angle.md#5-turn-count-and-edge-trace-edge-04) | none |
 | right | `Edge angle` | `L` and `R` edge-angle magnitudes ([edge-angle.md §3](edge-angle.md#3-display-edge-02)) with a shin glyph each, leaning the way the shin leans on screen | none: not graded |
 | right | `Inclination` | the inclination magnitude with a small glyph leaning the same way on screen | none: not graded |
-| right | `Edge, last 3 s` | the edge trace of [edge-angle.md §5](edge-angle.md#5-turn-count-and-edge-trace-edge-04) | none |
 
 *Before this change (PR #92):* the right column held `Shoulder tilt` and `Edge angle` only, with both shin glyphs leaning right.
 
@@ -168,10 +176,22 @@ They change rendered pixels of the video and `best_shot.jpg` only. Analysis, sco
 
 **Acceptance (deterministic, CPU, no weights or fonts required).**
 
-1. The left column draws `Knee bend` and `Hip bend`, with `Ankle flex` after them exactly when an ankle value exists, then `Shoulder tilt` and `Angulation`; the right column draws `Turn`, `Edge angle`, `Inclination` and `Edge, last 3 s`. No `Form score`, score number or `/100` is drawn.
+1. The left column draws `Knee bend` and `Hip bend`, with `Ankle flex` after them exactly when an ankle value exists, then `Shoulder tilt` and `Angulation`; the right column draws `Turn`, `Edge, last 3 s`, `Edge angle` and `Inclination`. No `Form score`, score number or `/100` is drawn.
 2. Values are drawn as `107°`; unavailable metrics, edge, inclination and angulation values as `–`.
 3. Only pixels inside the two columns (`[44, 184)` and `[536, 676)` in x, `[100, 1216)` in y) change, the frame centre band is untouched, and `analysis is None` changes nothing.
 4. The columns are drawn with Pillow's built-in font when no system font is found.
 5. Framing: without `--center-person` the scale is never below 1 and the crop always lies inside the source (no padding), for wide, full-height and source-edge boxes with zoom on and off; a box that fits stays inside `[196 − 1, 524 + 1]` in x and `y ≥ 64 − 1`. With `--center-person` a centred box stays inside `[196, 524]` and a tall box may reach the top margin.
 
 Model and visual checks: real portrait runs of the owner's clips, reviewed for column legibility over sky and snow and overlap with the skier, and measured for black padding. Evidence is recorded in [verification-matrix.md](verification-matrix.md) under PNL-01.
+
+For the 2026-12-20 right-column order, acceptance tests must assert label order, a fixed trace position across consecutive frames with present and missing edge/inclination values, honest missing states, unchanged pixels outside the columns and unchanged portrait framing geometry. Review the short `shiffrin_flachau_2026_d.mp4` portrait output and a landscape-to-portrait Paul Lorenz clip at opening, middle and end frames for turn/trace readability, both skis, column overlap and crop stability. These real-footage checks have not yet been run on the changed order.
+
+## 12. Source-size video columns (PNL-02)
+
+**Accepted and implemented, 2026-12-20; CPU/mock verified, with one short real 1920×1080 clip reviewed. Observed before PNL-02:** `--video-format source` drew a large black `Pose Analysis` rectangle at the top left. It showed knee, hip, shoulder, ankle and edge values without the portrait video's turn count, three-second edge trace, angulation or inclination. Removing the aggregate score in SNS-02 did not bring this layout into line with the portrait presentation. This section replaces that panel for source-size **video**; still-image output keeps its existing panel.
+
+**Content and visual language.** Reuse the portrait column content, labels, value formatting, missing-data rules, fonts, frosted glacier ground and status marks from §11. The left column contains knee bend, hip bend, ankle flex when measured, shoulder tilt and angulation. The right column contains turn count, `Edge, last 3 s`, edge angle with shin glyphs and inclination. Neither column shows an aggregate score. `LeanHistory` advances once for each rendered video frame, including a missing-pose frame; a missing pose draws no columns and records a gap instead of reusing previous values. Turn count and trace use the same per-run semantics as portrait video. This is a UI-only change: no model inference, selected target, angles, output size, FPS, filename, or media schema changes.
+
+**Source-size placement.** For output width `W` and height `H`, use a scale `s = min(W / 720, H / 720)` relative to the 720-pixel portrait column artwork. Place the left column at `x = round(44s)`, the right column at `x = W - round(44s) - round(140s)`, and both at `y = round(100s)`. Resize the 140-pixel-wide column artwork and its rounded mask uniformly by `s`; clip to the canvas if necessary. The two columns never change pixels outside those rectangles. Their left/right placement is independent of zoom and target selection. At 1920×1080, `s = 1.5`; at 1280×720, `s = 1`. The existing source-size crop policy is unchanged, so a skier near an edge can overlap a column; this is a visual-review gap, not a reason to change target selection silently. `--no-info-panel` hides both columns and their frosted ground.
+
+**Compatibility and evidence.** Source-size video pixels change, while explicit `--video-format source` and `process_video(video_format="source")` retain their output dimensions and names. The image path and portrait renderer remain unchanged. CPU tests in `tests/test_source_panel.py` cover source/portrait content parity, missing-pose history gaps, turn/trace order, column pixel bounds at 1920×1080 and 1280×720, zoom on/off, fast/normal calls and `--no-info-panel`; the full Windows `.venv` suite passed 556 tests. One short real 1920×1080 ski clip was rendered and reviewed for the skier, both skis, column readability and overlap. Broader footage, small-frame readability, phone playback and platform upload remain unverified.

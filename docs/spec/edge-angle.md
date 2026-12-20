@@ -14,7 +14,7 @@ Non-goals:
 - A slope-relative angle. The snow surface normal is unknown, so the angle is relative to the image vertical (§2), not to the snow.
 - Facing direction, smoothing of the displayed values, camera-roll or camera-pitch correction, a separate CLI option or a JSON sidecar. These were explored in the PoC (§8) and remain future work (§7). The turn side of §5 is the **screen** direction of the lean, not the skier's own left or right.
 - 3D angles from SAM 3D Body. Every backend uses the same 2D computation, so values stay comparable across backends.
-- Any change to detection, target selection, pose estimation, the graded metrics, the 0–100 score, `score_version` or the best-shot choice.
+- Any change to detection, target selection, pose estimation or the per-metric evaluations. The aggregate score and best-shot selection are retired by [SNS-02](portrait-default-and-score-retirement.md).
 - Any accuracy claim before the domain validation of §6.
 
 ## 2. Measurement (EDGE-01)
@@ -35,16 +35,16 @@ Left and right are the pose model's anatomical labels: `left` is the skier's lef
 
 The image vertical is the reference: the camera is assumed to be level. A camera held tilted adds its roll to every signed value (and so to one side's magnitudes while subtracting it from the other's); a camera looking down from above inflates every angle (`tan(measured) ≈ tan(true) / cos(pitch)`, so a true 55° reads about 63° at a 45° pitch).
 
-`edge` is **not graded**: it adds no entry to `evaluations` or `angles`, does not change `score` or `score_version`, and therefore cannot change the best shot.
+`edge` is **not graded**: it adds no entry to `evaluations` or `angles`. It remains an independent turn/lean indicator.
 
 ## 3. Display (EDGE-02)
 
 The information panel shows the two values rounded to whole degrees:
 
-- **Source-size panel:** a row `L Edge: 52` / `R Edge: 61` in the two metric columns, between the ankle row and the score, in the panel's unavailable/informational colour (white), `N/A` for `None` or when the key is absent. The values are **magnitudes** (the sign is not shown). The panel's size is unchanged.
-- **Portrait columns:** the `Edge angle` row of the right information column ([zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01)): `L 52°` and `R 61°` (magnitudes) in ice blue, each below a shin glyph that **leans the same way as the shin on screen** by the measured angle, `–` for `None` or when the key is absent. *Before PR #92:* `Edge  L 52  R 61` at the right of the title row of the 696×204 portrait banner. *In PR #92:* both glyphs always leaned right.
+- **Source-size panel:** a row `L Edge: 52` / `R Edge: 61` below the ankle row in the two metric columns, in the panel's unavailable/informational colour (white), `N/A` for `None` or when the key is absent. The values are **magnitudes** (the sign is not shown).
+- **Video columns:** the `Edge angle` row of the right information column ([zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01), [§12](zoom-and-rendering.md#12-source-size-video-columns-pnl-02)): `L 52°` and `R 61°` (magnitudes) in ice blue, each below a shin glyph that **leans the same way as the shin on screen** by the measured angle, `–` for `None` or when the key is absent. *Before PR #92:* `Edge  L 52  R 61` at the right of the title row of the 696×204 portrait banner. *In PR #92:* both glyphs always leaned right.
 
-The panel is drawn wherever it is drawn today: video frames with an analysis, `best_shot.jpg` and still images. `--no-info-panel` ([zoom-and-rendering.md §10](zoom-and-rendering.md#10-overlay-visibility-options-ovl-01)) hides it with the rest of the panel. No new option, setting or output file is added.
+The panel is drawn on video frames with an analysis and on annotated still images. `--no-info-panel` ([zoom-and-rendering.md §10](zoom-and-rendering.md#10-overlay-visibility-options-ovl-01)) hides it with the rest of the video panel. No new option, setting or output file is added.
 
 ## 4. Body lean (EDGE-03)
 
@@ -60,25 +60,27 @@ The midpoints use both points of a pair: the **ankle** and **hip** midpoints nee
 - **Angulation** = `(leg − torso) × side`, where `leg = tilt(ankle midpoint → hip midpoint)`, `torso = tilt(hip midpoint → shoulder midpoint)` and `side = +1` when `leg ≥ 0`, else `−1`. Positive means the upper body is more upright than the legs (the legs are angulated into the turn); negative means the upper body leans further into the turn than the legs. `None` when any midpoint is missing.
 - The **view gate** of §2 applies: a profile view gives `None` for both.
 
-`lean` is not graded and changes no score, like `edge`. The source-size panel and still images do not show it; the portrait columns do ([zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01)): `Inclination` as a magnitude with a small glyph leaning the same way on screen, `Angulation` as a signed value (`-` for negative).
+`lean` is not graded, like `edge`. Both video formats show it in the frosted columns ([zoom-and-rendering.md §11](zoom-and-rendering.md#11-portrait-information-columns-pnl-01), [§12](zoom-and-rendering.md#12-source-size-video-columns-pnl-02)): `Inclination` as a magnitude with a small glyph leaning the same way on screen, `Angulation` as a signed value (`-` for negative). Still images do not show it.
 
 ## 5. Turn count and edge trace (EDGE-04)
 
-Portrait video keeps a short per-run history of the edge indicator in `LeanHistory` (`lean_history.py`), created once per run with the source frame rate and updated **once per output frame** before the information columns are drawn, also on frames without an analysis. The history depends only on the analyses already rendered, so it does not change detection, target selection, scores or the best-shot choice. Source-size video and still images keep no history.
+Both video formats keep a short per-run history of the edge indicator in `LeanHistory` (`lean_history.py`), created once per run with the source frame rate and updated **once per output frame** before the information columns are drawn, also on frames without an analysis. The history depends only on the analyses already rendered, so it does not change detection or target selection. Still images keep no history.
 
 - **Lean signal:** the mean of the available signed `edge` values of the frame's analysis; `None` when there is no analysis or no edge value.
 - **Turn side:** the lean signal is smoothed with an exponential moving average, `α = 1 − exp(−1 / (0.1 s · fps))`; a frame with `None` leaves the average unchanged, and a gap longer than 0.5 s clears it so that the next value starts it afresh. The side becomes `right` when the average reaches `+10°` and `left` when it reaches `−10°`, and stays otherwise (hysteresis). Every change to a side other than the current one, including the first, starts a new turn: the turn count increases by one. The side is the **screen** direction: in a front view a skier leaning to screen-left is turning to their own right.
 - **Trace:** the last `round(3 s · fps)` (at least 2) raw lean-signal values, `None` included.
-- **Display:** the right portrait column shows `Turn` with the count and the side word (`left` / `right`), `–` before the first turn, and an `Edge, last 3 s` trace whose horizontal position is the lean signal (`±60°` at the edges, clipped, `0°` on a centre line, faint lines at `±30°`) and whose vertical position is time, the newest value at the top. Gaps break the line.
+- **Display:** the right video column shows `Turn` with the count and the side word (`left` / `right`), `–` before the first turn, and an `Edge, last 3 s` trace whose horizontal position is the lean signal (`±60°` at the edges, clipped, `0°` on a centre line, faint lines at `±30°`) and whose vertical position is time, the newest value at the top. Gaps break the line.
+
+**Accepted (to-be), 2026-12-20:** The right column places this turn and trace pair first, above `Edge angle` and `Inclination` ([PNL-01](zoom-and-rendering.md#11-portrait-information-columns-pnl-01)). This changes presentation order only. The history update cadence, three-second window, missing-data gaps and turn side/count rules above remain unchanged. Keep the trace at the same vertical position when edge or inclination is unavailable on adjacent frames; do not substitute a prior measurement.
 
 ## 6. Acceptance criteria and validation
 
 Deterministic CPU tests without weights:
 
-- EDGE-01: synthetic COCO-17 landmarks give 0° for a vertical shin, +30° for a shin whose knee is 30° to the right of its ankle on screen and −30° for one 30° to the left; each side is independent; an invisible knee or ankle, a knee below the ankle, a zero-length shin or a non-finite point give `None` for that side only; a profile below the hip ratio gives `None` for both, a missing hip keeps both; a 3D topology uses the 2D points; `evaluations`, `score` and `score_version` are identical with and without the edge measurement.
-- EDGE-02: the source-size panel draws `L Edge` / `R Edge` with the rounded magnitudes and `N/A`; the portrait right column draws `Edge angle` with `°` magnitudes and `–`, and each glyph's tip lies on the side of its reference line that the sign gives; an analysis without the key still draws in both.
-- EDGE-03: a body leaning 20° to either side gives an inclination of ±20°; legs at +30° and an upright torso give an angulation of +30°, legs at −30° and a torso at −40° give −10°; a hidden shoulder, hip or ankle gives `None` for what needs it; the profile gate clears both; the score is unchanged.
-- EDGE-04: a sequence of signed edge values crossing `±10°` counts turns with the right sides and ignores excursions between the thresholds; `None` frames hold the state and a gap over 0.5 s clears the average; the trace keeps the last `round(3 · fps)` values; the portrait column draws `Turn`, the count and side, `–` before the first turn, and the trace.
+- EDGE-01: synthetic COCO-17 landmarks give 0° for a vertical shin, +30° for a shin whose knee is 30° to the right of its ankle on screen and −30° for one 30° to the left; each side is independent; an invisible knee or ankle, a knee below its ankle, a zero-length shin or a non-finite point give `None` for that side only; a profile below the hip ratio gives `None` for both, a missing hip keeps both; a 3D topology uses the 2D points; `evaluations` are identical with and without the edge measurement, and aggregate score keys are absent.
+- EDGE-02: both video formats draw `Edge angle` with `°` magnitudes and `–` in the right column, and each glyph's tip lies on the side of its reference line that the sign gives; an analysis without the key still draws the unavailable state. Still images retain the historical `L Edge` / `R Edge` panel presentation.
+- EDGE-03: a body leaning 20° to either side gives an inclination of ±20°; legs at +30° and an upright torso give an angulation of +30°, legs at −30° and a torso at −40° give −10°; a hidden shoulder, hip or ankle gives `None` for what needs it; the profile gate clears both; per-metric evaluations are unchanged.
+- EDGE-04: a sequence of signed edge values crossing `±10°` counts turns with the right sides and ignores excursions between the thresholds; `None` frames hold the state and a gap over 0.5 s clears the average; the trace keeps the last `round(3 · fps)` values; both video formats draw `Turn`, the count and side, `–` before the first turn, and the trace.
 
 **Domain validation** (required before the values may be called edge angles rather than an indicator): film rear follow-cam runs at the skier's height while recording shin roll with an IMU on each shin, or have an instructor annotate a few dozen frames; report per-leg mean absolute error, per-turn peak error and coverage by camera view. The recommended acceptance target is a per-turn peak error within ±8° and a per-frame mean absolute error within 10° on rear follow-cam footage. Inclination, angulation and the turn count have no ground truth either; the turn count should be checked against hand-counted turns on the owner's clips.
 
