@@ -3,7 +3,7 @@
 Specifications: docs/spec/cli-and-configuration.md §1.2,
 docs/spec/zoom-and-rendering.md §10.
 
-Contracts: CLI-03, OVL-01
+Contracts: CLI-03, OVL-01, SNS-02
 """
 import contextlib
 import io
@@ -139,14 +139,13 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(options[0].target_area_ratio, video_module.ZOOM_TARGET_AREA_RATIO)
         self.assertEqual(options[0].max_scale, video_module.ZOOM_MAX_SCALE)
 
-    def test_hidden_panel_keeps_analysis_and_best_shot(self):
+    def test_hidden_panel_keeps_analysis_without_best_shot(self):
         panels, _ = self._run()
         self.assertEqual(panels.call_count, 3)
-        best = [line for line in self.harness.logs if "ベストショット" in line]
         self.harness.logs.clear()
         panels, _ = self._run(overlay=video_module.OverlayOptions(info_panel=False))
         panels.assert_not_called()
-        self.assertEqual([line for line in self.harness.logs if "ベストショット" in line], best)
+        self.assertFalse(any("ベストショット" in line for line in self.harness.logs))
 
 
 if __name__ == "__main__":

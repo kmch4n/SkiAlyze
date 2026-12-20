@@ -15,7 +15,7 @@ CLI `--image` cannot be combined with `--high`, `--fast` or `--target-mode`. It 
 ## 2. Detection and analysis
 
 - Detect persons using the shared YOLOv8x helper with `SKIALYZE_YOLO_CONFIDENCE`.
-- Select the single largest bbox by `w*h` (`_pick_largest_bbox`). If no detection exists, keep the input frame with no pose overlay or score.
+- Select the single largest bbox by `w*h` (`_pick_largest_bbox`). If no detection exists, keep the input frame with no pose overlay or measured values.
 - If a target exists, draw its detector bbox first; call `pose_backend.estimate(frame, target_bbox)`, where the backend pads the ROI and returns normalized landmarks and an analysis.
 - On successful pose estimation, render the topology-specific skeleton and info panel. On failure, retain the detector bbox only.
 - Use identity `zoom_info = {'center': (width/2,height/2), 'scale': 1.0, 'crop': (0,0,width,height)}` so rendering helpers convert ROI points into absolute image pixels.

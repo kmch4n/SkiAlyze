@@ -11,15 +11,15 @@ Previously **SkiSense**. Renamed to distinguish this project from similarly name
 | ![Annotated skiing video with tracked posture](images/skier.gif) | ![Annotated skiing video in a second scene](images/skier2.gif) |
 
 > [!IMPORTANT]
-> The 0–100 score is heuristic feedback, **not** a validated measure of skiing skill or a competition grade. Estimated 3D joints are not motion-capture measurements, and scores from different pose backends are not directly comparable.
+> Joint angles and turn/edge indicators are estimates for reviewing the footage, not validated measures of skiing skill or competition grades. Estimated 3D joints are not motion-capture measurements; values from different pose backends are not directly comparable.
 
 ## What it does
 
 - **Finds and follows a skier.** YOLOv8x detects people; Deep SORT supplies track IDs for the selected target. A missing target is not silently replaced with another person.
 - **Shows the pose.** Choose YOLO26-Pose (default, 2D), YOLO11-Pose (2D), or SAM 3D Body (estimated 3D, CUDA and gated weights required).
-- **Frames the action.** Dynamic zoom keeps the selected skier in view. Portrait output adds stabilized framing and compact posture and lean panels.
+- **Frames the action.** The default video is a 720 × 1280 portrait view with stabilized framing in normal mode and compact posture and turn/edge columns. Dynamic zoom keeps the selected skier in view.
 - **Traces the skis.** Optional per-ski trails and panoramas show tracked image positions across a run; they are visual aids, not physical measurements.
-- **Compares models.** `compare.py` renders selected frames from multiple pose backends side by side, without treating their scores as interchangeable.
+- **Compares models.** `compare.py` renders selected frames from multiple pose backends side by side, without treating their angle estimates as interchangeable.
 
 The current application is a **local Python CLI**. A browser-based review workspace is [specified for a future release](docs/spec/web/product.md); it is not available yet.
 
@@ -38,14 +38,15 @@ Put a video in `input/` and run:
 python run.py video.mp4
 ```
 
-`video.mp4` is the filename inside `input/`. With no filename, SkiAlyze uses `input/video.mp4`. The first run may download the public YOLO pose weights into `models/`; normal mode also expects the YOLOv8x person detector weight at `models/yolov8x.pt`.
+`video.mp4` is the filename inside `input/`. With no filename, SkiAlyze uses `input/video.mp4`. Video output defaults to the portrait layout; use `--video-format source` to retain the source dimensions with the same compact posture and turn/edge columns. The first run may download the public YOLO pose weights into `models/`; normal mode also expects the YOLOv8x person detector weight at `models/yolov8x.pt`.
 
 | Goal | Command |
 | --- | --- |
 | Analyze a still image in `input/` | `python run.py skier.jpg --image` |
-| Make a 720 × 1280 portrait video | `python run.py video.mp4 --video-format portrait` |
-| Keep the skier smaller in portrait output | `python run.py video.mp4 --video-format portrait --zoom-ratio 0.2` |
-| Draw ski trails | `python run.py video.mp4 --ski-trajectory --video-format portrait --no-box` |
+| Keep the original video dimensions | `python run.py video.mp4 --video-format source` |
+| Keep the skier smaller in portrait output | `python run.py video.mp4 --zoom-ratio 0.2` |
+| Draw ski trails | `python run.py video.mp4 --ski-trajectory --no-box` |
+| Also create an H.264 portrait copy for sharing | `python run.py video.mp4 --sns-export` |
 | Use fast full-frame pose inference | `python run.py video.mp4 --fast` |
 | Compare pose backends on the same frames | `python compare.py video.mp4 --frames 30,90` |
 
@@ -63,9 +64,9 @@ SAM 3D Body needs [additional dependencies, a vendored source checkout, and gate
 
 ## Output
 
-Each analysis creates its own directory under `output/YYYYMMDD_HHMMSS/` (with a suffix if needed). Video output includes the annotated MP4, a copy of the source, and `best_shot.jpg` when a positive-scoring frame exists. A still-image run writes an annotated JPEG and a source copy. `--ski-trajectory` adds trail data and panoramas; `compare.py` writes an HTML overview, images, and `results.json` under `output/comparison_YYYYMMDD_HHMMSS/`.
+Each analysis creates its own directory under `output/YYYYMMDD_HHMMSS/` (with a suffix if needed). Video output includes the annotated MP4 and a copy of the source; it does not select or write a highest-scoring still. A still-image run writes an annotated JPEG and a source copy. `--ski-trajectory` adds trail data and panoramas; `compare.py` writes an HTML overview, images, and `results.json` under `output/comparison_YYYYMMDD_HHMMSS/`.
 
-Portrait output is 720 × 1280. The current `mp4v` export has **no audio**, and playback compatibility varies by device and platform. The [output contract](docs/spec/output-and-failure-semantics.md) and [rendering guide](docs/spec/mobile-video-and-centering.md) describe filenames, failure behavior, and framing limits.
+Portrait output is 720 × 1280. The standard `mp4v` export has **no audio**. With `--sns-export`, FFmpeg and ffprobe must be installed on `PATH`; the run retains the standard annotated MP4 and adds `video_pose_sns.mp4` (or `video_pose_fast_sns.mp4` with `--fast`) in H.264 with `yuv420p`. The sharing copy carries the source's first audio stream as AAC when present and stays silent otherwise. This option requires portrait video. Playback and upload compatibility still depend on the device and platform. The [SNS export contract](docs/spec/sns-export.md), [output contract](docs/spec/output-and-failure-semantics.md), and [rendering guide](docs/spec/mobile-video-and-centering.md) describe validation, failure behavior, and framing limits.
 
 ## Under the hood
 

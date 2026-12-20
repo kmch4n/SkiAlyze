@@ -1,8 +1,8 @@
-"""Scoring revision 3: degenerate/non-finite geometry, bounds and score_version (#25).
+"""Pose geometry, evaluation bounds and aggregate-score retirement.
 
 Specification: docs/spec/pose-scoring.md §2.1, §3, §4, §5 and §7.
 
-Contracts: SCORE-01, SCORE-03
+Contracts: SCORE-03, SNS-02
 """
 import math
 import unittest
@@ -101,21 +101,15 @@ class EvaluatorBoundaryTest(unittest.TestCase):
 
 class AnalyzeSkiPoseRevision3Test(unittest.TestCase):
 
-    def test_baseline_grades_five_coco_metrics_and_reports_the_version(self):
+    def test_baseline_grades_five_coco_metrics_without_aggregate_score(self):
         result = _analyze_coco()
         self.assertEqual(len(_graded(result)), 5)
-        self.assertEqual(result["score_version"], pa.SCORE_VERSION)
-        self.assertEqual(pa.SCORE_VERSION, 3)
+        self.assertNotIn("score", result)
+        self.assertNotIn("score_version", result)
         for key in ("left_ankle", "right_ankle"):
             self.assertEqual(result["evaluations"][key]["status"], "info")
 
-    def test_score_is_the_truncated_mean_over_graded_metrics(self):
-        result = _analyze_coco()
-        points = {"good": 100, "warning": 50, "bad": 0}
-        grades = [points[result["evaluations"][k]["status"]] for k in _graded(result)]
-        self.assertEqual(result["score"], int(sum(grades) / len(grades)))
-
-    def test_degenerate_knee_is_excluded_from_the_score(self):
+    def test_degenerate_knee_is_unavailable_without_losing_other_metrics(self):
         result = _analyze_coco({"left_knee": _COCO_POINTS["left_hip"]})
         self.assertEqual(result["evaluations"]["left_knee"]["status"], "info")
         self.assertEqual(result["evaluations"]["left_hip"]["status"], "info")
@@ -149,13 +143,14 @@ class AnalyzeSkiPoseRevision3Test(unittest.TestCase):
             self.assertNotEqual(result["evaluations"][key]["status"], "info")
         self.assertTrue(all(math.isfinite(v) for v in result["angles"].values()))
 
-    def test_no_graded_metric_gives_score_zero(self):
+    def test_no_graded_metric_has_no_aggregate_score(self):
         landmarks = _coco()
         for lm in landmarks:
             lm.visibility = 0.0
         result = pa.analyze_ski_pose(landmarks, 1000, 1000, 0.5, 0.3, topology=COCO_17)
         self.assertEqual(_graded(result), [])
-        self.assertEqual(result["score"], 0)
+        self.assertNotIn("score", result)
+        self.assertNotIn("score_version", result)
 
     def test_short_landmark_list_still_returns_none(self):
         self.assertIsNone(pa.analyze_ski_pose(_coco()[:5], 1000, 1000, topology=COCO_17))

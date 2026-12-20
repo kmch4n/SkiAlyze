@@ -2,7 +2,7 @@
 
 Specification: docs/spec/zoom-and-rendering.md §9.
 
-Contracts: STAB-01, STAB-02
+Contracts: STAB-01, STAB-02, STAB-03
 """
 import contextlib
 import io
@@ -41,11 +41,30 @@ def frame(chest, crop_w=400.0, feet_y=None, segment=0, identity="1", crop_center
                         identity if chest else None)
 
 
-def crops_for(frames, settings=NO_SMOOTH):
-    return stabilized_crops(frames, SW, SH, OW, OH, BASE_W, FPS, settings)
+def crops_for(frames, settings=NO_SMOOTH, portrait=False):
+    return stabilized_crops(frames, SW, SH, OW, OH, BASE_W, FPS, settings,
+                            portrait=portrait)
 
 
 class StabilizedCropTest(unittest.TestCase):
+
+    def test_opening_unselected_frame_uses_next_selected_crop_in_same_segment(self):
+        frames = [
+            frame(None, crop_center=(960.0, 540.0)),
+            frame((700.0, 540.0), feet_y=670.0),
+        ]
+        crops = crops_for(frames, portrait=True)
+        self.assertEqual(crops[0], crops[1])
+        self.assert_inside_with_aspect(crops)
+
+    def test_opening_crop_is_not_borrowed_across_cut_or_without_next_pose(self):
+        unselected = frame(None, crop_center=(960.0, 540.0))
+        after_cut = frame((700.0, 540.0), feet_y=670.0, segment=1)
+        same_segment = frame((700.0, 540.0), feet_y=670.0)
+        still_unselected = frame(None, crop_center=(700.0, 540.0))
+        self.assertNotEqual(*crops_for([unselected, after_cut], portrait=True))
+        self.assertNotEqual(*crops_for([unselected, still_unselected], portrait=True))
+        self.assertNotEqual(*crops_for([unselected, same_segment]))
 
     def assert_inside_with_aspect(self, crops):
         for x1, y1, x2, y2 in crops:
@@ -230,7 +249,7 @@ class StabilizeOptionTest(unittest.TestCase):
         self.assertTrue(all(t is None for t in transforms))
 
     def test_source_video_is_not_stabilized_by_default(self):
-        harness, _ = self._run(zoom=True, stabilize=None)
+        harness, _ = self._run(zoom=True, video_format="source", stabilize=None)
         self.assertEqual(len(harness.captures), 1)
 
     def test_portrait_default_is_off_with_center_person_or_fast(self):
@@ -247,7 +266,7 @@ class StabilizeOptionTest(unittest.TestCase):
             self._run(zoom=True, video_format="portrait", stabilize=True, fast_mode=True)
 
     def test_without_renderer_it_warns_and_stays_one_pass(self):
-        harness, transforms = self._run(zoom=False)
+        harness, transforms = self._run(zoom=False, video_format="source")
         self.assertEqual(len(harness.captures), 1)
         self.assertTrue(any("--stabilize has no effect" in line for line in harness.logs))
 

@@ -2,7 +2,7 @@
 
 Drives Meta's SAM 3D Body model through the shared ``PoseBackend``
 interface. Emits MHR-21 landmarks (body + feet) so ``analyze_ski_pose``
-scores knee, hip and ankle joints with true 3D angles.
+evaluates knee, hip and ankle joints with estimated 3D angles.
 
 The Meta repository ships as a regular Python package (``sam_3d_body``)
 plus a HuggingFace-hosted checkpoint. ``setup_sam_3d_body`` returns a

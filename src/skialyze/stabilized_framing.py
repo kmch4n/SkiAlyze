@@ -61,7 +61,8 @@ def smoothed_chest(frames: Sequence[FramingInput], fps: float,
 
 def stabilized_crops(frames: Sequence[FramingInput], source_width: int, source_height: int,
                      output_width: int, output_height: int, base_width: float, fps: float,
-                     settings: StabilizeSettings = StabilizeSettings()) -> List[Crop]:
+                     settings: StabilizeSettings = StabilizeSettings(),
+                     portrait: bool = False) -> List[Crop]:
     """Per-frame crops of the output aspect, inside the source (rules 1-5)."""
     if not frames:
         return []
@@ -96,4 +97,12 @@ def stabilized_crops(frames: Sequence[FramingInput], source_width: int, source_h
     ch = cw / aspect
     x1 = np.clip(cx - cw / 2, 0.0, sw - cw)
     y1 = np.clip(cy - ch / 2, 0.0, sh - ch)
-    return [tuple(map(float, c)) for c in np.stack([x1, y1, x1 + cw, y1 + ch], axis=1)]
+    crops = [tuple(map(float, c)) for c in np.stack([x1, y1, x1 + cw, y1 + ch], axis=1)]
+    # The opening unselected frame can borrow the next crop without borrowing
+    # that frame's target or pose (STAB-03).
+    if (portrait and len(frames) > 1
+            and frames[0].identity is None and frames[0].chest is None
+            and frames[1].identity is not None and frames[1].chest is not None
+            and frames[0].segment == frames[1].segment):
+        crops[0] = crops[1]
+    return crops

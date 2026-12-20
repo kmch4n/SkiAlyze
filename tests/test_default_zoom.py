@@ -170,7 +170,8 @@ class DefaultZoomPipelineTest(unittest.TestCase):
             draw_info_panel=lambda *_args, **_kwargs: None,
         ), patch.object(zoom_tracker.ZoomTracker, "process_bbox",
                         side_effect=AssertionError("ZoomTracker must not be used")):
-            video_module.process_video(video_file="clip.mp4", target_mode="largest")
+            video_module.process_video(video_file="clip.mp4", target_mode="largest",
+                                       video_format="source")
         runs = harness.run_dirs()
         self.assertEqual(len(runs), 1)
         self.assertTrue((runs[0] / "video_pose.mp4").is_file())

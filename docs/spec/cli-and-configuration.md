@@ -11,6 +11,7 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
               [--zoom-ratio R] [--zoom-max-scale S] [--stabilize | --no-stabilize]
               [--no-box] [--no-skeleton] [--no-info-panel]
               [--ski-trajectory] [--no-ski-trails] [--no-ski-lines] [--no-ski-panorama]
+              [--sns-export]
               [input_file]
 ```
 
@@ -22,12 +23,13 @@ python run.py [--high] [--fast] [--target-mode {longest,largest}]
 | `--high` | False. **Deprecated, no effect** (§1.1) | Video-only; still rejected with `--image` and `--fast`; [#4](https://github.com/kmch4n/SkiAlyze/issues/4) |
 | `--target-mode` | `None`, resolved to `SKIALYZE_TARGET_SELECTION_MODE` (default `longest`) | `longest` or `largest`; independent of zoom, semantics vary with normal/fast mode ([video-processing §3.1](video-processing.md#31-target-selection-contract)) |
 | `--pose-backend` | `None`, resolved from `SKIALYZE_POSE_BACKEND` (default `yolo26`) | Known values are validated by argparse; an explicit value bypasses an invalid `.env` backend (§3.1); constructor errors still possible |
-| `--video-format`, `--center-person` | `source`, off | Video-only; [mobile-video-and-centering.md §2](mobile-video-and-centering.md#2-public-options-and-compatibility-mob-01) |
+| `--video-format`, `--center-person` | `portrait`, off (SNS-01); source-size output is explicit | Video-only; [portrait default contract](portrait-default-and-score-retirement.md#1-product-behavior-sns-01) |
 | `--zoom-ratio`, `--zoom-max-scale` | `None`, resolved from `.env` | Video-only; §1.2 |
 | `--stabilize`, `--no-stabilize` | on for portrait video without `--fast` and `--center-person`, off otherwise (*before 2026-12-09:* off) | Video-only, mutually exclusive; explicit `--stabilize` only in normal mode and not with `--center-person`; two-pass smoothed framing ([zoom-and-rendering.md §9](zoom-and-rendering.md#9-stabilized-framing-stab-01)) |
 | `--no-box`, `--no-skeleton`, `--no-info-panel` | drawn | Video-only; hide one overlay ([zoom-and-rendering.md §10](zoom-and-rendering.md#10-overlay-visibility-options-ovl-01)) |
 | `--ski-trajectory` | off | Video-only, normal mode; per-ski trails, lines and panoramas ([ski-trajectory.md](ski-trajectory.md)) |
 | `--no-ski-trails`, `--no-ski-lines`, `--no-ski-panorama` | on with `--ski-trajectory` | Require `--ski-trajectory` ([ski-trajectory.md §2](ski-trajectory.md#2-public-options-and-mode-matrix-ski-01)) |
+| `--sns-export` | off | Portrait video only; writes a separate validated H.264/AAC copy after a completed run ([SNS-03](sns-export.md)) |
 
 Argument combinations forbidden by the CLI are rejected with `argparse.parser.error` (exit code 2). Run outcomes map to exit codes as specified in [output-and-failure-semantics.md §3.2](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes) ([#24](https://github.com/kmch4n/SkiAlyze/issues/24)):
 
@@ -42,7 +44,7 @@ Argument combinations forbidden by the CLI are rejected with `argparse.parser.er
 
 ### 1.1 Deprecated `--high` (CLI-02)
 
-**Accepted ([#4](https://github.com/kmch4n/SkiAlyze/issues/4)).** `--high` is deprecated and has **no effect**. No high-precision or frame-interpolation path exists, so a run with `--high` is identical to the same run without it: same frames, inference, selection, scores, outputs and exit code.
+**Accepted ([#4](https://github.com/kmch4n/SkiAlyze/issues/4)).** `--high` is deprecated and has **no effect**. No high-precision or frame-interpolation path exists, so a run with `--high` is identical to the same run without it: same frames, inference, selection, outputs and exit code.
 
 - The flag is still accepted, so existing scripts keep working. Its argument rules are unchanged: it is video-only (rejected with `--image`) and rejected with `--fast` (exit 2).
 - `--help` labels it deprecated with no effect.
@@ -121,7 +123,7 @@ Backend precedence: explicit `get_backend(backend=...)` / CLI `--pose-backend` (
 
 Every warning names the key, the raw value, the expected values or allowed range, and the default used. `config.py` collects them in the module-level list `CONFIG_WARNINGS: list[str]`, in the order the settings are parsed; it prints nothing at import. Each run entry — `process_video`, `process_image` and `compare()` — logs every collected warning once at its start, before input validation, with the `Warning:` prefix. These lines are emitted whether or not `SKIALYZE_DEBUG` is set, because `log_message` and the comparison `print` are not gated by it. The video and image runs also log the effective device preference, and the video run logs whether zoom is enabled, next to the already logged pose backend, resolved device and target mode in the component banner.
 
-**Invalid `SKIALYZE_POSE_BACKEND` (owner decision, [#26](https://github.com/kmch4n/SkiAlyze/issues/26)): it is an error when that value would actually be used.** A silent change of backend alters score semantics, so a set but unknown value is not replaced by `yolo26` at run time.
+**Invalid `SKIALYZE_POSE_BACKEND` (owner decision, [#26](https://github.com/kmch4n/SkiAlyze/issues/26)): it is an error when that value would actually be used.** A silent change of backend alters angle and turn/edge measurements, so a set but unknown value is not replaced by `yolo26` at run time.
 
 - `config.py` still keeps `POSE_BACKEND = yolo26` and the warning in `CONFIG_WARNINGS`, so import stays safe, and additionally stores the same message without its `; using default yolo26` tail in `POSE_BACKEND_ERROR: Optional[str]` (`None` when the variable is unset, blank or valid).
 - **Used** means no explicit backend is given (`None` or blank): `run.py` without `--pose-backend`, or `process_video` / `process_image` / `get_backend` / `resolve_backend_name` without a backend argument. In that case `process_video` and `process_image` log `Error: <message>; fix SKIALYZE_POSE_BACKEND in .env or pass --pose-backend` right after the warning lines and **before** input validation or any model loading, then raise `ConfigurationError` (exit code 1, no traceback from `run.py`). `resolve_backend_name` / `get_backend` raise the same `ConfigurationError` for direct callers.

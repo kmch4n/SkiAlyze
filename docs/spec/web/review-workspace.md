@@ -2,6 +2,8 @@
 
 **Status: Proposed (to-be) for the broader release; first Windows alpha Accepted (to-be) in [its implementation contract](alpha-implementation-contract.md) and [exact alpha UI contract](alpha-ui-contract.md).** This is the UI contract for a skiing analysis instrument, not a marketing landing page. The [product requirements](product.md) determine scope and the [data contract](analysis-data-and-media.md) determines what may be displayed.
 
+**Updated direction:** [SNS-02](../portrait-default-and-score-retirement.md#2-aggregate-score-retirement-sns-02) withdraws the proposed score display and score timeline below. The actual alpha already omits them. Future release review should emphasize source footage, pose, angles, turns, and edge indicators; no highest-score candidate is promised.
+
 ## Design direction (WEB-U01)
 
 A ski coach should recognize a video review workspace at first sight. The visual identity comes from alpine photography supplied by the user's footage, crisp technical typography, restrained mountain-inspired colors and the rhythm of a video editing timeline. Do not use decorative mountain illustrations over the footage. The screen is a tool for studying skiing, not an AI dashboard.
@@ -28,7 +30,7 @@ For the alpha, implement `/library`, `/import`, `/jobs`, and `/review/:runId`, w
 
 At a desktop viewport around 1440x900, use a compact top bar (clip name, model/device, export), a dominant media stage on the left/center and a narrow inspector on the right (roughly 300 px, resizable if feasible). Under the stage, aligned transport controls and timecode, then a full-width or stage-aligned timeline and frame markers. At 1280x720, retain access to all primary controls without horizontal page scrolling; let the inspector scroll independently or collapse. A narrower browser may stack the inspector; mobile touch editing is not a release promise. At 200% zoom provide accessible reflow or an explicitly scrollable stage with no unreachable controls.
 
-The following illustrates the full release layout. In the pose-only alpha, the score and angle timeline are absent and the inspector states why numerical metrics are unavailable.
+The following illustrates the proposed full release layout. The aggregate-score placeholders are withdrawn under SNS-02 and must not be implemented. In the pose-only alpha, numerical metrics and the timeline are absent.
 
 ```text
 +----------------------------------------------------------------+
@@ -38,24 +40,24 @@ The following illustrates the full release layout. In the pose-only alpha, the s
 |                                             | Joint angles     |
 |             SKI FOOTAGE                     | Left / right     |
 |        (optional tracked skeleton)          | Coverage / N/A   |
-|                                             | Heuristic score  |
+|                                             | Turn/edge data   |
 |                                             | Model provenance |
 +---------------------------------------------+------------------+
 |  Play   Prev frame   Next frame   0.5x   00:04.200 / 00:12.800 |
 |  [Skeleton] [Target box] [Follow crop]     [Fit / Fullscreen]   |
 +----------------------------------------------------------------+
-| time / score / angle timeline    cursor and missing-data spans |
+| time / angle / turn timeline     cursor and missing-data spans |
 +----------------------------------------------------------------+
 ```
 
-Keep frame analysis visually subordinate to the footage. Left/right mean the skier's anatomical sides, not screen left/right. For a frontal/rear camera view, do not invert labels by guesswork. Display estimated degrees, geometry (2D image / inferred 3D), valid-metric coverage and missing reason only after the versioned scoring contract is accepted and verified; before then show pose geometry with an explicit "angles unavailable" state, never legacy values without provenance. Show an unobtrusive persistent heuristic label next to an enabled score and a concise explanation on demand; do not use a trophy, proficiency rank, "AI coach" claim or a universally green/red verdict. When no pose or no valid metrics, show an explicit N/A and hide stale skeleton and score. If the target is lost, display the state rather than a different person's score. If multiple people were detected in the clip, keep a visible "verify target" warning and identify the selected automatic target; do not imply confirmed identity. A still image hides video transport and timeline but uses the same inspector and overlay contract.
+Keep frame analysis visually subordinate to the footage. Left/right mean the skier's anatomical sides, not screen left/right. For a frontal/rear camera view, do not invert labels by guesswork. Display estimated degrees, geometry (2D image / inferred 3D), valid-metric coverage and missing reason only after the relevant measurement contract is accepted and verified; before then show pose geometry with an explicit "angles unavailable" state, never legacy values without provenance. Do not use a trophy, proficiency rank, "AI coach" claim or a universally green/red verdict. When no pose or no valid metrics, show an explicit N/A and hide stale skeleton and values. If the target is lost, display the state rather than a different person's measurements. If multiple people were detected in the clip, keep a visible "verify target" warning and identify the selected automatic target; do not imply confirmed identity. A still image hides video transport and timeline but uses the same inspector and overlay contract.
 
 ## Interactions (WEB-U04)
 
 - Play/pause; previous/next exact frame; seek by timeline; rates 0.25x, 0.5x, 1x and 2x (if supported, otherwise disable with reason). Exact stepping pauses playback and waits for the requested decoded frame. Keep one canonical selected-frame state; cancel/discard stale media and frame-data requests.
 - Space toggles playback, left/right step when paused, J/K/L optional after validation. Shortcuts are scoped to review and do not steal text input or native accessibility keys; provide labelled visible alternatives. Slider/graph keyboard access and clear focus order are required. Screen-reader descriptions include current time and frame number; high-frequency progress does not flood live regions.
 - Skeleton, target box, follow crop and fit controls are independent view state; toggling never creates an inference job. Overlay lines and joint markers remain legible against white snow and dark clothing using outline/contrast, not neon clutter. Avoid rendering low-visibility joints as confident observations.
-- Timeline supports selecting a joint metric and its unit, discontinuities at missing frames, exact frame jumps and bounded data. Do not interpolate a missing score or use smooth curves implying unmeasured values. Show candidate highest-scoring frames with coverage and model; no fabricated best when none exists.
+- Timeline supports selecting a joint metric and its unit, discontinuities at missing frames, exact frame jumps and bounded data. Do not smooth across missing values or imply measurements where none exist. No aggregate score or highest-score candidate is shown ([SNS-02](../portrait-default-and-score-retirement.md)).
 - Jobs display current stage, counts or indeterminate progress, requested/resolved device, cancellation-in-progress, explicit terminal outcome and recoverable error. UI reload gets authoritative server state; retry is not resubmission of the same idempotency key.
 - Export preview reflects selected overlay/crop/audio options, indicates background rendering, and only offers download after validated completion. Show available disk space/limits where known; never imply a file has been written before success.
 - All async views define loading, empty, stale/disconnected, error and success states. Use concise actionable copy, not generic AI-generated prose. The initial locale is `ja-JP`; model names, technical codes and diagnostic logs retain their original identifiers. Keep localized UI strings in resources outside components so later English support does not require rewriting views. Use local date/time display while preserving UTC stored times.

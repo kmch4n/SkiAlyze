@@ -19,7 +19,6 @@ from .config import (
 )
 from ._logging import DEBUG, SuppressStderr
 from .backends import env_backend_error, get_backend
-from .image_io import write_image
 from .output_paths import create_run_output_dir, source_copy_name
 from .errors import (
     ConfigurationError,
@@ -33,7 +32,8 @@ from .errors import (
 from .camera_motion import CameraMotionTracker, segment_lengths
 from .pose_topology import MHR_BODY, PoseTopology
 from .lean_history import LeanHistory
-from .portrait_panel import draw_portrait_info_panel
+from .portrait_panel import draw_portrait_info_panel, draw_source_info_panel
+from .sns_export import export_sns_video, preflight_sns_export
 from .ski_tracking import SkiObserver, entry_ankles, load_ski_segmenter
 from .stabilized_framing import FramingInput, StabilizeSettings, stabilized_crops
 from .two_pass import (
@@ -467,23 +467,24 @@ def _format_edge(value) -> str:
 
 
 def draw_info_panel(frame, analysis, portrait=False, history: Optional[LeanHistory] = None):
-    """Draw the pose analysis panel: top-left on source-size frames, two side
-    columns on portrait frames (zoom-and-rendering.md §11).
+    """Draw video columns when a history is present, else the still-image panel.
 
-    On portrait frames ``history`` is first updated with ``analysis``, also
-    when it is None (edge-angle.md §5).
+    ``history`` is updated with ``analysis`` even when it is None
+    (edge-angle.md §5, zoom-and-rendering.md §12).
     """
-    if portrait and history is not None:
+    if history is not None:
         history.update(analysis)
     if analysis is None:
         return
     if portrait:
         draw_portrait_info_panel(frame, analysis, history)
         return
+    if history is not None:
+        draw_source_info_panel(frame, analysis, history)
+        return
 
     angles = analysis['angles']
     evals = analysis['evaluations']
-    score = analysis['score']
 
     h, w = frame.shape[:2]
 
@@ -496,7 +497,7 @@ def draw_info_panel(frame, analysis, portrait=False, history: Optional[LeanHisto
     font_scale = 0.6 * scale_factor
     thickness = max(1, int(2 * scale_factor))
 
-    panel_height = line_height * 10 + int(20 * scale_factor)
+    panel_height = line_height * 9 + int(20 * scale_factor)
     panel_width = int(280 * scale_factor)
     overlay = frame.copy()
     cv2.rectangle(overlay, (panel_x, panel_y),
@@ -552,12 +553,6 @@ def draw_info_panel(frame, analysis, portrait=False, history: Optional[LeanHisto
                 (panel_x + text_padding, y_pos), font, font_scale, COLORS['info'], thickness)
     cv2.putText(frame, f"R Edge: {_format_edge(edge.get('right'))}",
                 (panel_x + column2_offset, y_pos), font, font_scale, COLORS['info'], thickness)
-
-    y_pos += line_height + text_padding
-    score_color = COLORS['good'] if score >= 70 else (COLORS['warning'] if score >= 40 else COLORS['bad'])
-    cv2.putText(frame, f"Score: {score}/100",
-                (panel_x + text_padding, y_pos), font, 0.8 * scale_factor, score_color, thickness)
-
 
 def load_yolo_model(device, use_gpu: bool):
     """Load YOLO weights for person detection and move to the target device."""
@@ -930,6 +925,7 @@ def process_fast_frame(
     video_renderer: Optional[VideoRenderer] = None,
     target_matched: bool = True,
     overlay: OverlayOptions = DEFAULT_OVERLAY,
+    history: Optional[LeanHistory] = None,
 ):
     """Process one frame with full-frame pose inference only.
 
@@ -966,6 +962,8 @@ def process_fast_frame(
                 portrait=video_renderer.options.format == "portrait",
                 history=video_renderer.lean_history,
             )
+        elif video_renderer.lean_history is not None:
+            video_renderer.lean_history.update(current_analysis)
         return output_frame, current_analysis
     if zoom_tracker is not None:
         if zoom_bbox is None and primary_entry is not None:
@@ -985,7 +983,12 @@ def process_fast_frame(
 
     draw_target_overlay(output_frame, zoom_bbox, primary_entry, zoom_info, overlay)
     if overlay.info_panel:
-        draw_info_panel(output_frame, current_analysis)
+        if history is None:
+            draw_info_panel(output_frame, current_analysis)
+        else:
+            draw_info_panel(output_frame, current_analysis, history=history)
+    elif history is not None:
+        history.update(current_analysis)
     return output_frame, current_analysis
 
 
@@ -1031,6 +1034,7 @@ def render_normal_frame(
     overlay: OverlayOptions = DEFAULT_OVERLAY,
     transform: Optional[FrameTransform] = None,
     ski_layer=None,
+    history: Optional[LeanHistory] = None,
 ):
     """Render one normal-mode frame for an already selected target and pose.
 
@@ -1064,6 +1068,8 @@ def render_normal_frame(
                 portrait=video_renderer.options.format == "portrait",
                 history=video_renderer.lean_history,
             )
+        elif video_renderer.lean_history is not None:
+            video_renderer.lean_history.update(analysis)
         return output_frame, analysis
     if zoom_tracker is not None:
         target_center = (
@@ -1085,7 +1091,12 @@ def render_normal_frame(
     if ski_layer is not None and zoom_tracker is None:
         ski_layer.draw_over(output_frame, transform_mapper(None))
     if overlay.info_panel:
-        draw_info_panel(output_frame, analysis)
+        if history is None:
+            draw_info_panel(output_frame, analysis)
+        else:
+            draw_info_panel(output_frame, analysis, history=history)
+    elif history is not None:
+        history.update(analysis)
     return output_frame, analysis
 
 
@@ -1099,6 +1110,7 @@ def process_normal_frame(
     video_renderer: Optional[VideoRenderer] = None,
     target_matched: bool = True,
     overlay: OverlayOptions = DEFAULT_OVERLAY,
+    history: Optional[LeanHistory] = None,
 ):
     """Render one normal-mode frame for an already selected target bbox.
 
@@ -1112,7 +1124,7 @@ def process_normal_frame(
     )
     return render_normal_frame(
         frame, zoom_tracker, width, height, target_bbox, target_entry, analysis,
-        video_renderer, overlay,
+        video_renderer, overlay, history=history,
     )
 
 
@@ -1191,7 +1203,7 @@ def process_video(
     fast_mode: bool = False,
     target_mode: Optional[str] = None,
     pose_backend_name: Optional[str] = None,
-    video_format: str = "source",
+    video_format: str = "portrait",
     center_person: bool = False,
     zoom_ratio: Optional[float] = None,
     zoom_max_scale: Optional[float] = None,
@@ -1201,6 +1213,7 @@ def process_video(
     ski_trails: bool = True,
     ski_lines: bool = True,
     ski_panorama: bool = True,
+    sns_export: bool = False,
 ):
     """Main processing function for video input.
 
@@ -1215,6 +1228,7 @@ def process_video(
         pose_backend_name: "yolo26", "sam3d", or "yolo11". Overrides
             ``SKIALYZE_POSE_BACKEND`` when given.
         video_format: "source" or "portrait" (720x1280 output).
+        sns_export: Write an additional H.264/AAC portrait video for SNS.
         center_person: Keep the selected visible bbox midpoint at canvas center.
         zoom_ratio / zoom_max_scale: Override ``SKIALYZE_ZOOM_TARGET_AREA_RATIO``
             and ``SKIALYZE_ZOOM_MAX_SCALE`` for this run (CLI-03).
@@ -1226,6 +1240,8 @@ def process_video(
             (ski-trajectory.md); ``ski_trails`` / ``ski_lines`` /
             ``ski_panorama`` switch its parts off.
     """
+    if sns_export and video_format != "portrait":
+        raise ValueError("SNS export requires portrait video")
     # Invalid .env values fell back to defaults at import (spec CFG-01).
     for warning in CONFIG_WARNINGS:
         log_message(f"Warning: {warning}")
@@ -1255,6 +1271,21 @@ def process_video(
     # Validate the input before loading any model (Issue #24).
     video_path = os.path.join(INPUT_DIR, video_file)
     cap, fps, width, height, total_frames = open_video_input(video_path)
+    sns_tools = None
+    if sns_export:
+        try:
+            sns_tools = preflight_sns_export(video_path)
+        except (ConfigurationError, InputError) as exc:
+            cap.release()
+            log_message(f"Error: {exc}")
+            raise
+        except BaseException:
+            cap.release()
+            raise
+        log_message(
+            f"SNS export requested: input_audio={sns_tools[2]}, "
+            f"encoder={sns_tools[0]} ({sns_tools[3]})"
+        )
     if video_format != "source" or center_person:
         video_renderer = VideoRenderer(render_options, width, height)
     elif ZOOM_ENABLED:
@@ -1265,8 +1296,9 @@ def process_video(
         )
     else:
         video_renderer = None
-    if video_renderer is not None and video_format == "portrait":
-        video_renderer.lean_history = LeanHistory(fps)
+    video_history = LeanHistory(fps)
+    if video_renderer is not None:
+        video_renderer.lean_history = video_history
     output_width = video_renderer.output_width if video_renderer else width
     output_height = video_renderer.output_height if video_renderer else height
     if stabilize is None:
@@ -1299,9 +1331,6 @@ def process_video(
     scan_progress = ScanProgress()
     current_frame = 0
     frames_written = 0
-    best_score = -1
-    best_frame = None
-    best_frame_number = 0
     start_time = time.time()
     try:
         DEVICE, USE_CUDA, DEVICE_STR = resolve_device(DEVICE_PREFERENCE)
@@ -1386,7 +1415,6 @@ def process_video(
         if video_format == "portrait":
             output_video_name = output_video_name.replace(".mp4", "_portrait.mp4")
         output_video_path = os.path.join(output_dir, output_video_name)
-        best_shot_path = os.path.join(output_dir, "best_shot.jpg")
         input_copy_path = os.path.join(
             output_dir, source_copy_name("video", video_path)
         )
@@ -1461,8 +1489,6 @@ def process_video(
             frame_width=width, frame_height=height, coast_frames=TARGET_COAST_FRAMES,
         )
 
-        latest_pose_analysis = None
-
         log_message("処理を開始します")
         log_message(
             f"Video render: format={video_format}, center_person={center_person}, "
@@ -1490,14 +1516,6 @@ def process_video(
                 frame, frame_number, fps, yolo_model, yolo_device, yolo_half,
                 tracker, pose_backend, target_plan, active_target_mode, target_selector,
             )
-
-        def keep_best(analysis, output_frame, frame_number):
-            nonlocal best_score, best_frame, best_frame_number
-            if analysis and analysis['score'] > best_score:
-                best_score = analysis['score']
-                best_frame = output_frame.copy()
-                best_frame_number = frame_number
-
         def prepare_render_pass():
             """Smooth ski tracks, plan panoramas and stabilized crops (VID-09)."""
             nonlocal ski_tracks, panorama
@@ -1524,6 +1542,7 @@ def process_video(
                 StabilizeSettings(
                     STABILIZE_CENTER_SEC, STABILIZE_ZOOM_SEC, STABILIZE_MAX_EXTRA_ZOOM,
                 ),
+                portrait=video_format == "portrait",
             )
 
         if two_pass:
@@ -1600,12 +1619,11 @@ def process_video(
                         FrameTransform(crops[index], output_width, output_height)
                         if crops is not None else None
                     )
-                    output_frame, latest_pose_analysis = render_normal_frame(
+                    output_frame, _ = render_normal_frame(
                         frame, None, width, height, record.target_bbox,
                         record.entry, record.analysis, video_renderer, overlay,
-                        transform=transform, ski_layer=ski_layer,
+                        transform=transform, ski_layer=ski_layer, history=video_history,
                     )
-                    keep_best(latest_pose_analysis, output_frame, record.frame)
                     out.write(output_frame)
                     frames_written += 1
                     if panorama is not None:
@@ -1648,7 +1666,7 @@ def process_video(
                             target_plan.bbox_for_frame(current_frame) if planned else None
                         )
                         target_matched = planned and target_plan.is_matched(current_frame)
-                        output_frame, latest_pose_analysis = process_fast_frame(
+                        output_frame, _ = process_fast_frame(
                             frame,
                             pose_backend,
                             None,  # zoom is drawn by video_renderer (#23)
@@ -1659,11 +1677,12 @@ def process_video(
                             video_renderer=video_renderer,
                             target_matched=target_matched,
                             overlay=overlay,
+                            history=video_history,
                         )
                     else:
                         _rects, pose_results, target_bbox, target_matched, _identity = analyze(
                             frame, current_frame)
-                        output_frame, latest_pose_analysis = process_normal_frame(
+                        output_frame, _ = process_normal_frame(
                             frame,
                             pose_results,
                             None,  # zoom is drawn by video_renderer (#23)
@@ -1673,10 +1692,8 @@ def process_video(
                             video_renderer=video_renderer,
                             target_matched=target_matched,
                             overlay=overlay,
+                            history=video_history,
                         )
-
-                    keep_best(latest_pose_analysis, output_frame, current_frame)
-
                     out.write(output_frame)
                     frames_written += 1
 
@@ -1725,24 +1742,11 @@ def process_video(
             cleanup_steps.append(("GUI window close", cv2.destroyAllWindows))
         run_cleanup_steps(cleanup_steps, processing_error)
 
-    # The ski sidecar is written whether or not the best shot can be (SKI-05).
+    # The ski sidecar is written after rendering (SKI-05).
     ski_failures = (
         write_ski_outputs(output_dir, records, ski_tracks, panorama, fps, width, height)
         if ski_trajectory and render_started else []
     )
-
-    if best_frame is not None and best_score > 0:
-        if not write_image(best_shot_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 95]):
-            log_message(f"Error: could not write the best shot: {best_shot_path}")
-            if interrupted:
-                # The output failure is the outcome; still record the interrupt.
-                log_message(
-                    f"処理が中断されました ({frames_written} フレームまで出力): {output_dir}"
-                )
-            raise OutputError(f"Could not write the best shot: {best_shot_path}")
-        log_message(f"ベストショット: フレーム {best_frame_number} (スコア: {best_score}/100)")
-    else:
-        log_message("スコアが記録されませんでした")
 
     if ski_failures:
         if interrupted:
@@ -1775,6 +1779,19 @@ def process_video(
         )
         raise VideoOutputError(f"Annotated video was not produced: {output_video_path}")
 
+    if sns_tools is not None:
+        sns_name = "video_pose_fast_sns.mp4" if fast_mode else "video_pose_sns.mp4"
+        sns_path = os.path.join(output_dir, sns_name)
+        try:
+            export_sns_video(
+                sns_tools[0], sns_tools[1], video_path, output_video_path,
+                sns_path, sns_tools[2], fps,
+            )
+        except (VideoOutputError, ProcessingInterrupted) as exc:
+            log_message(f"Error: {exc}")
+            raise
+        log_message(f"SNS export: {sns_path}")
+
     log_message(f"出力先: {output_dir}")
     log_message(f"処理が完了しました ({elapsed_str})")
 
@@ -1791,7 +1808,7 @@ def write_ski_outputs(
     """Write ``ski_trajectory.json`` and report coverage (ski-trajectory.md §6-§7).
 
     Returns the paths that could not be written (the sidecar or panoramas);
-    the caller raises ``OutputError`` for them after the best shot.
+    the caller raises ``OutputError`` for them after rendering.
     """
     document = ski_trajectory_document(
         records, ski_tracks, fps, (width, height),

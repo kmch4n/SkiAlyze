@@ -20,6 +20,8 @@ These English documents are the authoritative **description of the current syste
 | [pose-scoring.md](pose-scoring.md) | Exact angle calculations, thresholds, missing data, score semantics |
 | [zoom-and-rendering.md](zoom-and-rendering.md) | Zoom state machine, transforms, overlays and UI rendering |
 | [mobile-video-and-centering.md](mobile-video-and-centering.md) | Accepted CLI portrait/strict-center contract and implementation evidence (merged in PR #44) |
+| [sns-export.md](sns-export.md) | Accepted optional H.264/AAC portrait export contract and acceptance plan (SNS-03) |
+| [portrait-default-and-score-retirement.md](portrait-default-and-score-retirement.md) | Accepted new portrait default and aggregate-score retirement (SNS-01/02); supersedes legacy defaults and score output when implemented |
 | [mobile-video-implementation-plan.md](mobile-video-implementation-plan.md) | Ordered tests, implementation record and remaining acceptance work |
 | [ski-trajectory.md](ski-trajectory.md) | Per-ski trails, lines, camera-motion segments and panoramas (`--ski-trajectory`) |
 | [edge-angle.md](edge-angle.md) | Per-leg edge-angle indicator from the shin tilt, shown in the information panel |
@@ -64,7 +66,7 @@ Use these labels precisely in Issues, specs, and PRs:
 - **Known deviation:** current code does not meet the intended behavior; link to an Issue rather than rewriting history.
 - **Retired:** a contract whose behavior was removed. Its verification-matrix row stays, marked `**Retired**` in the status column, so the ID is never reused, and no test may declare it ([change-protocol.md §6](change-protocol.md#6-test-lifecycle)).
 
-This baseline was prepared from the tracked Python, tests, configuration, and documentation at the stated commit. It is not a runtime acceptance report. In particular, **0–100 is a heuristic relative feedback score, not a validated skiing grade**. SAM 3D Body produces estimated monocular 3D joints, not ground-truth angles. Never compare scores across backends without defining a common measurement and calibration procedure.
+This baseline was prepared from the tracked Python, tests, configuration, and documentation at the stated commit. It is not a runtime acceptance report. The historical 0–100 heuristic was not a validated skiing grade and is retired by [SNS-02](portrait-default-and-score-retirement.md). SAM 3D Body produces estimated monocular 3D joints, not ground-truth angles. Do not compare angle estimates across backends without defining a common measurement and calibration procedure.
 
 ## Scope and source of truth
 

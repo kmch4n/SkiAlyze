@@ -2,7 +2,7 @@
 
 Specification: docs/spec/zoom-and-rendering.md §11, docs/spec/edge-angle.md §3 to §5.
 
-Contracts: PNL-01, EDGE-02, EDGE-03, EDGE-04
+Contracts: PNL-01, EDGE-02, EDGE-03, EDGE-04, SNS-02
 """
 import unittest
 from unittest.mock import patch
@@ -20,7 +20,7 @@ NAMES = (
     "left_ankle", "right_ankle", "shoulder_tilt",
 )
 LEFT_LABELS = ("Knee bend", "Hip bend", "Ankle flex", "Shoulder tilt", "Angulation")
-RIGHT_LABELS = ("Turn", "Edge angle", "Inclination", "Edge, last 3 s")
+RIGHT_LABELS = ("Turn", "Edge, last 3 s", "Edge angle", "Inclination")
 LABELS = LEFT_LABELS + RIGHT_LABELS
 
 
@@ -90,7 +90,10 @@ class RowsTest(unittest.TestCase):
         self.assertIn("95°", texts)
 
     def test_no_score_is_drawn(self):
-        texts, _ = drawn_text(analysis(score=70))
+        result = analysis(score=70)
+        result.pop("score")
+        result.pop("score_version")
+        texts, _ = drawn_text(result)
         for text in ("Form score", "70", "/100", "Score"):
             self.assertNotIn(text, texts)
 
@@ -119,6 +122,21 @@ class RowsTest(unittest.TestCase):
 
 
 class LeanDisplayTest(unittest.TestCase):
+
+    def test_trace_position_is_stable_when_edge_and_inclination_are_missing(self):
+        def trace_top(result):
+            lines = []
+            drawn_text(result, turning_history(), lines=lines)
+            references = [xy for xy, fill, width in lines
+                          if fill == panel.MIST + (130,) and width == 1
+                          and xy[0] == xy[2] == panel.TRACE_CENTER]
+            self.assertEqual(len(references), 1)
+            return references[0][1]
+
+        present = trace_top(analysis(edge=(25.0, -25.0), lean=(20.0, 8.0)))
+        missing = trace_top(analysis(edge=None, lean=None))
+        self.assertEqual(present, missing)
+
 
     def glyphs(self, result, width):
         """Every ice-blue glyph stroke of the given width as (base x, tip x)."""

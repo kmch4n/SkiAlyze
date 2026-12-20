@@ -57,6 +57,7 @@ class ProcessVideoWriterContractTest(unittest.TestCase):
                 ))
             skialyze_main.process_video(
                 video_file="clip.mp4", fast_mode=fast_mode, target_mode=target_mode,
+                video_format="source",
             )
 
     def _run_dirs(self):

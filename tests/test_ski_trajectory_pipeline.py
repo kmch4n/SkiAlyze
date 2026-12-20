@@ -114,7 +114,7 @@ class TwoPassPipelineTest(unittest.TestCase):
     def _run(self, frame_count=8, scores=(10, 50, 30, 50, 20, 40, 5, 5), expect=None,
              overrides=None, **kwargs):
         sequence = iter(list(scores) * 4)
-        backend = FakeBackend(estimate=lambda _f, bbox: coco_pose(bbox, {"score": next(sequence)}))
+        backend = FakeBackend(estimate=lambda _f, bbox: coco_pose(bbox, {"frame_marker": next(sequence)}))
         attributes = {
             "create_deepsort_tracker": lambda _device: FakeTracker([FakeTrack(7, BOX)]),
             "draw_info_panel": lambda *_a, **_k: None,
@@ -142,13 +142,10 @@ class TwoPassPipelineTest(unittest.TestCase):
         self.assertEqual(len(dirs), 1)
         return dirs[0]
 
-    def best_shot_log(self):
-        return [line for line in self.harness.logs if "ベストショット" in line]
-
     # -- SKI-01 ---------------------------------------------------------------
 
     def test_default_run_is_one_pass_without_ski_model_or_files(self):
-        self._run()
+        self._run(video_format="source")
         self.load_ski_segmenter.assert_not_called()
         self.assertEqual(len(self.harness.captures), 1)
         names = {p.name for p in self.run_dir().iterdir()}
@@ -164,20 +161,18 @@ class TwoPassPipelineTest(unittest.TestCase):
 
     # -- VID-09 ---------------------------------------------------------------
 
-    def test_two_pass_matches_one_pass_frames_analyses_and_best_shot(self):
-        self._run()
+    def test_two_pass_matches_one_pass_frames_and_analyses(self):
+        self._run(video_format="source")
         one_pass_frames = len(self.writers[-1].frames)
-        one_pass_best = self.best_shot_log()
         self.harness.logs.clear()
         for path in self.harness.run_dirs():
             for child in path.iterdir():
                 child.unlink()
             path.rmdir()
-        backend = self._run(ski_trajectory=True)
+        backend = self._run(ski_trajectory=True, video_format="source")
         self.assertEqual(len(self.harness.captures), 3)  # one-pass run + two passes
         self.assertEqual(len(self.writers[-1].frames), one_pass_frames)
-        self.assertEqual(self.best_shot_log(), one_pass_best)
-        self.assertIn("フレーム 2", one_pass_best[0])
+        self.assertFalse(any("ベストショット" in line for line in self.harness.logs))
         self.assertEqual(len(backend.estimate_calls), 8)  # pose runs in pass 1 only
 
     def test_frame_n_is_rendered_from_record_n(self):
@@ -185,7 +180,7 @@ class TwoPassPipelineTest(unittest.TestCase):
         real = video_module.render_normal_frame
 
         def spy(frame, *args, **kwargs):
-            rendered.append(args[5]["score"] if args[5] else None)
+            rendered.append(args[5]["frame_marker"] if args[5] else None)
             return real(frame, *args, **kwargs)
 
         self._run(ski_trajectory=True, overrides={"render_normal_frame": spy})
@@ -312,10 +307,10 @@ class TwoPassPipelineTest(unittest.TestCase):
                   overrides={"write_json": lambda *_a: False})
         self.assertEqual(len(self.writers[-1].frames), 8)
 
-    def test_sidecar_is_written_even_when_the_best_shot_fails(self):
-        self._run(ski_trajectory=True, expect=OutputError,
-                  overrides={"write_image": lambda *_a: False})
+    def test_sidecar_is_written_without_a_best_shot(self):
+        self._run(ski_trajectory=True)
         self.assertTrue((self.run_dir() / "ski_trajectory.json").exists())
+        self.assertFalse((self.run_dir() / "best_shot.jpg").exists())
 
     def test_ski_overlay_follows_the_stabilized_crop(self):
         mappers = []

@@ -16,7 +16,8 @@ Options:
                "yolo26" is the 2D default; "sam3d" adds 3D and ankle angles;
                "yolo11" reproduces the older 2D engine.
     --video-format {source,portrait}
-               Write source-size or 720x1280 portrait annotated video.
+               Write source-size or 720x1280 portrait annotated video
+               (portrait by default).
     --center-person
                Keep the selected visible person centered; pad frame edges.
     --zoom-ratio R, --zoom-max-scale S
@@ -116,7 +117,11 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--video-format", choices=["source", "portrait"], default=None,
-        help="Annotated video format: source dimensions or 720x1280 portrait (video only)",
+        help="Annotated video format: source dimensions or 720x1280 portrait (default; video only)",
+    )
+    parser.add_argument(
+        "--sns-export", action="store_true",
+        help="Also write an H.264/AAC SNS copy of portrait video (video only)",
     )
     parser.add_argument(
         "--center-person", action="store_true",
@@ -190,6 +195,7 @@ if __name__ == "__main__":
         "--no-ski-trails": args.no_ski_trails,
         "--no-ski-lines": args.no_ski_lines,
         "--no-ski-panorama": args.no_ski_panorama,
+        "--sns-export": args.sns_export,
     }
 
     if args.image:
@@ -208,6 +214,8 @@ if __name__ == "__main__":
                 parser.error(f"--image cannot be combined with {flag}")
     elif args.high and args.fast:
         parser.error("--high cannot be combined with --fast")
+    if args.sns_export and args.video_format == "source":
+        parser.error("--sns-export requires portrait video")
     if args.stabilize is True and args.fast:
         parser.error("--stabilize cannot be combined with --fast")
     if args.stabilize is True and args.center_person:
@@ -232,7 +240,8 @@ if __name__ == "__main__":
                 fast_mode=args.fast,
                 target_mode=args.target_mode,
                 pose_backend_name=args.pose_backend,
-                video_format=args.video_format or "source",
+                video_format=args.video_format or "portrait",
+                sns_export=args.sns_export,
                 center_person=args.center_person,
                 zoom_ratio=args.zoom_ratio,
                 zoom_max_scale=args.zoom_max_scale,

@@ -58,9 +58,10 @@ class NormalModeFirstFrameTest(unittest.TestCase):
             backend, frame_count=frame_count, width=W, height=H,
             run_yolo_detection=MagicMock(return_value=[PERSON]),
             create_deepsort_tracker=lambda _d: EmbeddingFreeTracker(1),
-            draw_info_panel=lambda _f, a: labels.append(a["label"] if a else None),
+            draw_info_panel=lambda _f, a, **_kwargs: labels.append(a["label"] if a else None),
         ):
-            video_module.process_video(video_file="clip.mp4", target_mode=target_mode)
+            video_module.process_video(video_file="clip.mp4", target_mode=target_mode,
+                                       video_format="source")
         return labels
 
     def test_first_frame_has_no_analysis(self):

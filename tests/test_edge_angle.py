@@ -2,7 +2,7 @@
 
 Specification: docs/spec/edge-angle.md §2, §3, §4 and §6.
 
-Contracts: EDGE-01, EDGE-02, EDGE-03
+Contracts: EDGE-01, EDGE-02, EDGE-03, SNS-02
 """
 import math
 import unittest
@@ -108,20 +108,21 @@ class MeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(result["edge"]["left"], 20.0, places=6)
         self.assertAlmostEqual(result["edge"]["right"], 0.0, places=6)
 
-    def test_scoring_is_unchanged(self):
+    def test_edge_and_lean_do_not_change_angle_evaluations_or_add_score(self):
         result = pa.analyze_ski_pose(_skier(left_deg=15.0, right_deg=35.0),
                                      SIZE, SIZE, 0.5, 0.3, topology=COCO_17)
         with patch.object(pa, "edge_angles", return_value={"left": None, "right": None}),                 patch.object(pa, "body_lean",
                              return_value={"inclination": None, "angulation": None}):
             without = pa.analyze_ski_pose(_skier(left_deg=15.0, right_deg=35.0),
                                           SIZE, SIZE, 0.5, 0.3, topology=COCO_17)
-        for key in ("angles", "evaluations", "score", "score_version"):
+        for key in ("angles", "evaluations"):
             self.assertEqual(result[key], without[key], key)
+        self.assertNotIn("score", result)
+        self.assertNotIn("score_version", result)
         for key in ("edge", "lean", "inclination", "angulation"):
             self.assertNotIn(key, result["evaluations"])
         self.assertNotIn("left_edge", result["angles"])
         self.assertNotIn("inclination", result["angles"])
-        self.assertEqual(result["score_version"], 3)
 
 
 def _toward(origin, degrees, length):
@@ -204,8 +205,7 @@ class PanelTest(unittest.TestCase):
                                 _analysis({"left": 51.6, "right": None}))
         self.assertIn("L Edge: 52", texts)
         self.assertIn("R Edge: N/A", texts)
-        self.assertLess(texts.index("R Edge: N/A"), next(i for i, t in enumerate(texts)
-                                                          if t.startswith("Score")))
+        self.assertFalse(any(t.startswith("Score") for t in texts))
         texts = self.drawn_text(main_module.draw_info_panel, (720, 1280, 3),
                                 _analysis({"left": -30.4, "right": 12.0}))
         self.assertIn("L Edge: 30", texts)  # the magnitude, never "-30"
@@ -215,7 +215,7 @@ class PanelTest(unittest.TestCase):
         # The portrait column is covered by tests/test_portrait_panel.py (PNL-01).
         texts = self.drawn_text(main_module.draw_info_panel, (720, 1280, 3), _analysis(None))
         self.assertTrue(any("Edge" in t and "N/A" in t for t in texts), texts)
-        self.assertTrue(any(t.startswith("Score") for t in texts))
+        self.assertFalse(any(t.startswith("Score") for t in texts))
 
 
 if __name__ == "__main__":

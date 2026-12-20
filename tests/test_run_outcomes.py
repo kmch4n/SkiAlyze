@@ -2,7 +2,7 @@
 
 Specification: docs/spec/output-and-failure-semantics.md §3.2.
 
-Contracts: OUT-02
+Contracts: OUT-02, SNS-02
 """
 import runpy
 import sys
@@ -130,21 +130,16 @@ class VideoRunOutcomeTest(_HarnessTest):
         self.assertEqual(backend.full_frame_calls, 0)
         self.assertNotIn(COMPLETION_MESSAGE, self._logs())
 
-    def test_best_shot_write_failure_is_an_output_error(self):
+    def test_success_does_not_write_best_shot(self):
         backend = FakeBackend(estimate_full_frame=lambda f: [_scored_pose(f)])
-        real_write = video_module.write_image
         with self.harness.video(backend) as stack:
-            stack.enter_context(patch.object(
-                video_module, "write_image",
-                side_effect=lambda path, *a, **k: False if str(path).endswith("best_shot.jpg")
-                else real_write(path, *a, **k)))
-            with self.assertRaises(skialyze_errors.OutputError):
-                video_module.process_video(video_file="clip.mp4", fast_mode=True,
-                                           target_mode="largest")
+            video_module.process_video(video_file="clip.mp4", fast_mode=True,
+                                       target_mode="largest", video_format="source")
         self.assertTrue(backend.closed)
         run = self.harness.run_dirs()[0]
         self.assertGreater((run / "video_pose_fast.mp4").stat().st_size, 0)
-        self.assertNotIn(COMPLETION_MESSAGE, self._logs())
+        self.assertFalse((run / "best_shot.jpg").exists())
+        self.assertIn(COMPLETION_MESSAGE, self._logs())
 
     def test_unexpected_error_releases_resources_and_keeps_partial_output(self):
         calls = {"n": 0}
@@ -164,7 +159,7 @@ class VideoRunOutcomeTest(_HarnessTest):
         self._assert_captures_released()
         run = self.harness.run_dirs()[0]
         self.assertTrue((run / "video.mp4").is_file())
-        self.assertTrue((run / "video_pose_fast.mp4").is_file())
+        self.assertTrue((run / "video_pose_fast_portrait.mp4").is_file())
         self.assertIn("Error:", self._logs())
         self.assertIn(str(run), self._logs())
         self.assertNotIn(COMPLETION_MESSAGE, self._logs())
@@ -174,8 +169,8 @@ class VideoRunOutcomeTest(_HarnessTest):
         self.assertTrue(backend.closed)
         self._assert_captures_released()
         run = self.harness.run_dirs()[0]
-        self.assertGreater((run / "video_pose_fast.mp4").stat().st_size, 0)
-        self.assertTrue((run / "best_shot.jpg").is_file())
+        self.assertGreater((run / "video_pose_fast_portrait.mp4").stat().st_size, 0)
+        self.assertFalse((run / "best_shot.jpg").exists())
         self.assertIn(INTERRUPT_MESSAGE, self._logs())
         self.assertNotIn(COMPLETION_MESSAGE, self._logs())
 

@@ -1,6 +1,6 @@
-"""CLI and video orchestration for optional portrait and centered output.
+"""CLI and video orchestration for portrait-default and centered output.
 
-Contracts: MOB-01, MOB-02, MOB-03, PNL-01, EDGE-04
+Contracts: MOB-01, MOB-02, MOB-03, PNL-01, EDGE-04, SNS-01
 """
 import runpy
 import sys
@@ -53,6 +53,21 @@ class MobileVideoPipelineTest(unittest.TestCase):
         self.assertEqual(len(backend.estimate_calls), 0)
         self.assertFalse((run_dir / "video_pose.mp4").exists())
 
+    def test_python_api_omitted_format_writes_portrait_video(self):
+        with self.harness.video(FakeBackend(), frame_count=2, fps=10.0):
+            video_module.process_video(video_file="clip.mp4", target_mode="largest")
+        run_dir, = self.harness.run_dirs()
+        result = run_dir / "video_pose_portrait.mp4"
+        self.assertTrue(result.is_file())
+        cap = cv2.VideoCapture(str(result))
+        try:
+            self.assertEqual(int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 720)
+            self.assertEqual(int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), 1280)
+            self.assertAlmostEqual(cap.get(cv2.CAP_PROP_FPS), 10.0, places=1)
+        finally:
+            cap.release()
+        self.assertFalse((run_dir / "best_shot.jpg").exists())
+
     def test_portrait_writer_failure_does_not_fall_back_to_source_size(self):
         writer = MagicMock()
         writer.isOpened.return_value = False
@@ -75,6 +90,7 @@ class MobileVideoPipelineTest(unittest.TestCase):
         with self.harness.video(FakeBackend(), frame_count=2, width=96, height=64):
             video_module.process_video(
                 video_file="clip.mp4", target_mode="largest", center_person=True,
+                video_format="source",
             )
         run_dir, = self.harness.run_dirs()
         cap = cv2.VideoCapture(str(run_dir / "video_pose.mp4"))
@@ -125,6 +141,13 @@ class MobileVideoPipelineTest(unittest.TestCase):
         self.assertEqual(process.call_args.kwargs["video_format"], "portrait")
         self.assertIs(process.call_args.kwargs["center_person"], True)
         self.assertIs(process.call_args.kwargs["fast_mode"], False)
+
+    def test_cli_omitted_format_defaults_to_portrait_and_source_is_explicit(self):
+        for options, expected in (([], "portrait"), (["--video-format", "source"], "source")):
+            with self.subTest(options=options), patch.object(package, "process_video") as process:
+                with patch.object(sys, "argv", ["run.py", "clip.mp4", *options]):
+                    runpy.run_path(str(ROOT / "run.py"), run_name="__main__")
+                self.assertEqual(process.call_args.kwargs["video_format"], expected)
 
     def test_image_without_video_options_still_calls_image_pipeline(self):
         with patch.object(package, "process_image") as process:

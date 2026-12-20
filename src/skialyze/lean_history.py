@@ -1,7 +1,7 @@
 """Turn count, turn side and edge trace of portrait video (edge-angle.md §5, EDGE-04).
 
 The history only reads the analyses that are already rendered, one update per
-output frame, so it never changes detection, target selection or scores.
+output frame, so it never changes detection, target selection or analysis.
 """
 import math
 from collections import deque
