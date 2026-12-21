@@ -4,7 +4,7 @@ Specification: docs/spec/cli-and-configuration.md §2.1 and
 docs/spec/model-comparison.md §2-§3. Detector, backends and captures are
 fakes; files are written only to temporary directories.
 
-Contracts: CMP-04
+Contracts: CMP-01, CMP-04
 """
 import contextlib
 import io
@@ -107,7 +107,9 @@ class OutcomeMappingTest(unittest.TestCase):
 class StubCapture:
     """A video of ``count`` frames; frame ``unreadable`` fails to decode."""
 
-    def __init__(self, count, opened=True, unreadable=None):
+    def __init__(self, count, opened=True, unreadable=None, seek_failure=None):
+        self.seek_failure = seek_failure
+        self.read_positions = []
         self.count, self.opened, self.unreadable = count, opened, unreadable
         self.position = 0
         self.released = False
@@ -119,12 +121,16 @@ class StubCapture:
         return self.count if prop == pose_comparison.cv2.CAP_PROP_FRAME_COUNT else 0
 
     def set(self, prop, value):
+        if value == self.seek_failure:
+            return False
         self.position = int(value)
+        return True
 
     def read(self):
+        self.read_positions.append(self.position)
         if self.position == self.unreadable:
             return False, None
-        return True, np.zeros((8, 8, 3), np.uint8)
+        return True, np.full((8, 8, 3), self.position, np.uint8)
 
     def release(self):
         self.released = True
@@ -206,6 +212,27 @@ class CompareFailureTest(unittest.TestCase):
                     with self.assertRaises(ComparisonInputError):
                         self._compare(case.get("path"), case.get("indices", (1,)))
                 self.assertEqual(list(self.out_root.iterdir()), [])
+
+    def test_failed_seek_is_an_input_error_before_read_or_output(self):
+        capture = StubCapture(5, seek_failure=3)
+        with self._patched(capture=capture):
+            code, _, stderr, _ = _run_cli(str(self.input), "--frames", "3",
+                                          compare=pose_comparison.compare)
+        self.assertEqual(code, 1)
+        self.assertIn("Error: Could not seek to frame 3", stderr)
+        self.assertNotIn("Traceback", stderr)
+        self.assertEqual(capture.read_positions, [])
+        self.assertTrue(capture.released)
+        self.assertEqual(list(self.out_root.iterdir()), [])
+
+    def test_successful_multiple_seeks_preserve_indices_and_pixels(self):
+        capture = StubCapture(5)
+        with self._patched(capture=capture):
+            samples = pose_comparison._load_samples(self.input, [3, 0, 2])
+        self.assertEqual([(index, int(frame[0, 0, 0])) for index, frame in samples],
+                         [(3, 3), (0, 0), (2, 2)])
+        self.assertEqual(capture.read_positions, [3, 0, 2])
+        self.assertTrue(capture.released)
 
     def test_results_write_failure_is_an_output_error(self):
         original = Path.write_text
