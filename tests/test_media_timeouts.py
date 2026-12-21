@@ -168,6 +168,33 @@ class DecodeTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, MEDIA_TIMEOUT)
         self.assertFalse(self.staging.exists())
 
+    def test_decoder_launch_failure_leaves_staging_reusable(self):
+        target = self.staging / "prep"
+        target.mkdir(parents=True)
+        missing_decoder = replace(TOOLS, ffmpeg=str(self.staging / "missing-ffmpeg"))
+        with patch.object(decode_module, "source_frame_pts", return_value=[0, 512]):
+            with self.assertRaises(FileNotFoundError):
+                decode_preparation(Path("unused.mp4"), self.probe, missing_decoder,
+                                   target, SHORT)
+        self.assertEqual(list(target.iterdir()), [])
+        self.assertEqual(self._prepare(_decode_script(2)).frame_count, 2)
+
+    def test_abort_failure_does_not_mask_timeout_or_prevent_retry(self):
+        target = self.staging / "prep"
+        target.mkdir(parents=True)
+        original_abort = decode_module._DecodeSession.abort
+
+        def abort_and_fail(session):
+            original_abort(session)
+            raise OSError("injected abort failure after reaping")
+
+        with patch.object(decode_module._DecodeSession, "abort", abort_and_fail):
+            with self.assertRaises(MediaTimeout) as ctx:
+                self._prepare(_decode_script(1, then="time.sleep(30)"))
+        self.assertEqual(ctx.exception.code, MEDIA_TIMEOUT)
+        self.assertEqual(list(target.iterdir()), [])
+        self.assertEqual(self._prepare(_decode_script(2)).frame_count, 2)
+
     def test_slow_but_progressing_decode_succeeds(self):
         pts = [i * 512 for i in range(5)]
         result = self._prepare(_decode_script(5, gap=0.25), pts=pts)

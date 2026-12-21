@@ -466,28 +466,33 @@ def decode_preparation(
         if candidate.parent == candidate:
             break
         candidate = candidate.parent
-    frames_dir.mkdir(parents=True, exist_ok=True)
-
     rows: List[FrameMapRow] = []
     written_paths: List[Path] = []
 
-    def discard_staged_files() -> None:
+    def discard_staged_files(primary: BaseException) -> None:
         for path in written_paths:
-            path.unlink(missing_ok=True)
-        (directory / FRAME_MAP_FILENAME).unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                primary.add_note(
+                    f"Staged media file removal failed ({type(cleanup_error).__name__})."
+                )
         for created in created_dirs:
             try:
                 created.rmdir()
             except FileNotFoundError:
                 continue
-            except OSError:
-                # Not empty, so no parent is empty either; the original
-                # error stays the one that propagates.
+            except OSError as cleanup_error:
+                primary.add_note(
+                    f"Staged media directory removal failed ({type(cleanup_error).__name__})."
+                )
                 break
 
-    session = _DecodeSession(source_path, tools, size,
-                             limits.stream_inactivity_timeout_s)
+    session: Optional[_DecodeSession] = None
     try:
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        session = _DecodeSession(source_path, tools, size,
+                                 limits.stream_inactivity_timeout_s)
         for index, image in enumerate(session.frames()):
             if index >= len(pts_list):
                 raise MediaRejected(
@@ -520,11 +525,7 @@ def decode_preparation(
                     jpeg_byte_length=len(jpeg),
                 )
             )
-    except BaseException:
-        session.abort()
-        discard_staged_files()
-        raise
-    try:
+
         showinfo_pts = session.finish()
 
         if len(rows) != len(pts_list):
@@ -543,7 +544,9 @@ def decode_preparation(
             expected_size=(size.width, size.height),
             expected_count=len(pts_list),
         )
-        frame_map_sha256 = write_frame_map(rows, directory / FRAME_MAP_FILENAME)
+        frame_map_path = directory / FRAME_MAP_FILENAME
+        written_paths.append(frame_map_path)
+        frame_map_sha256 = write_frame_map(rows, frame_map_path)
 
         return PreparationResult(
             policy_version=DECODE_POLICY_VERSION,
@@ -560,9 +563,14 @@ def decode_preparation(
             frame_map_relpath=FRAME_MAP_FILENAME,
             frame_map_sha256=frame_map_sha256,
         )
-    except BaseException:
-        session.abort()
-        discard_staged_files()
+    except BaseException as primary:
+        try:
+            if session is not None:
+                session.abort()
+        except BaseException as abort_error:
+            primary.add_note(f"Decoder abort failed ({type(abort_error).__name__}).")
+        finally:
+            discard_staged_files(primary)
         raise
 
 
