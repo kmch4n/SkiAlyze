@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
 
 import cv2
 import numpy as np
@@ -370,13 +370,43 @@ class _DecodeSession:
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        assert self._process.stdout is not None
-        assert self._process.stderr is not None
-        self._reader = threading.Thread(target=self._drain, daemon=True)
-        self._reader.start()
-        self._watchdog = _InactivityWatchdog(
-            self._process, inactivity_timeout_s, "decoder"
-        )
+        reader: Optional[threading.Thread] = None
+        try:
+            assert self._process.stdout is not None
+            assert self._process.stderr is not None
+            reader = threading.Thread(target=self._drain, daemon=True)
+            self._reader = reader
+            reader.start()
+            self._watchdog = _InactivityWatchdog(
+                self._process, inactivity_timeout_s, "decoder"
+            )
+        except BaseException as primary:
+            self._discard_failed_setup(reader, primary)
+            raise
+
+    def _discard_failed_setup(
+        self, reader: Optional[threading.Thread], primary: BaseException
+    ) -> None:
+        """Release post-launch resources even if the constructor cannot return."""
+        process = self._process
+
+        def attempt(action: Callable[[], object]) -> None:
+            try:
+                action()
+            except BaseException as secondary:
+                primary.add_note(
+                    f"Decoder setup cleanup failed ({type(secondary).__name__})."
+                )
+
+        if process.poll() is None:
+            attempt(process.kill)
+        attempt(lambda: process.wait(timeout=5))
+        if process.stdout is not None:
+            attempt(process.stdout.close)
+        if reader is not None and reader.ident is not None:
+            attempt(lambda: reader.join(timeout=5))
+        if process.stderr is not None and (reader is None or not reader.is_alive()):
+            attempt(process.stderr.close)
 
     def _drain(self) -> None:
         for line in iter(self._process.stderr.readline, b""):
@@ -466,28 +496,33 @@ def decode_preparation(
         if candidate.parent == candidate:
             break
         candidate = candidate.parent
-    frames_dir.mkdir(parents=True, exist_ok=True)
-
     rows: List[FrameMapRow] = []
     written_paths: List[Path] = []
 
-    def discard_staged_files() -> None:
+    def discard_staged_files(primary: BaseException) -> None:
         for path in written_paths:
-            path.unlink(missing_ok=True)
-        (directory / FRAME_MAP_FILENAME).unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                primary.add_note(
+                    f"Staged media file removal failed ({type(cleanup_error).__name__})."
+                )
         for created in created_dirs:
             try:
                 created.rmdir()
             except FileNotFoundError:
                 continue
-            except OSError:
-                # Not empty, so no parent is empty either; the original
-                # error stays the one that propagates.
+            except OSError as cleanup_error:
+                primary.add_note(
+                    f"Staged media directory removal failed ({type(cleanup_error).__name__})."
+                )
                 break
 
-    session = _DecodeSession(source_path, tools, size,
-                             limits.stream_inactivity_timeout_s)
+    session: Optional[_DecodeSession] = None
     try:
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        session = _DecodeSession(source_path, tools, size,
+                                 limits.stream_inactivity_timeout_s)
         for index, image in enumerate(session.frames()):
             if index >= len(pts_list):
                 raise MediaRejected(
@@ -520,11 +555,7 @@ def decode_preparation(
                     jpeg_byte_length=len(jpeg),
                 )
             )
-    except BaseException:
-        session.abort()
-        discard_staged_files()
-        raise
-    try:
+
         showinfo_pts = session.finish()
 
         if len(rows) != len(pts_list):
@@ -543,7 +574,9 @@ def decode_preparation(
             expected_size=(size.width, size.height),
             expected_count=len(pts_list),
         )
-        frame_map_sha256 = write_frame_map(rows, directory / FRAME_MAP_FILENAME)
+        frame_map_path = directory / FRAME_MAP_FILENAME
+        written_paths.append(frame_map_path)
+        frame_map_sha256 = write_frame_map(rows, frame_map_path)
 
         return PreparationResult(
             policy_version=DECODE_POLICY_VERSION,
@@ -560,9 +593,14 @@ def decode_preparation(
             frame_map_relpath=FRAME_MAP_FILENAME,
             frame_map_sha256=frame_map_sha256,
         )
-    except BaseException:
-        session.abort()
-        discard_staged_files()
+    except BaseException as primary:
+        try:
+            if session is not None:
+                session.abort()
+        except BaseException as abort_error:
+            primary.add_note(f"Decoder abort failed ({type(abort_error).__name__}).")
+        finally:
+            discard_staged_files(primary)
         raise
 
 
