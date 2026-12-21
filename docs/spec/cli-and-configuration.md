@@ -36,7 +36,7 @@ Argument combinations forbidden by the CLI are rejected with `argparse.parser.er
 | 0 | Completed |
 | 1 | Invalid input, invalid configuration (an unusable `SKIALYZE_POSE_BACKEND`, §3.1), unsupported mode, output failure, or an unexpected error (with traceback) |
 | 2 | Invalid CLI arguments (argparse) |
-| 130 | Interrupted (GUI `q` or Ctrl+C) |
+| 130 | Interrupted (GUI `q` or Ctrl+C), unless failure to finalize an expected output takes precedence (see [interrupt finalization](output-and-failure-semantics.md#32-run-outcome-exceptions-and-exit-codes), rule 5) |
 
 `--high` and `--fast` are not equivalent accuracy/performance levels. Models and package imports occur even for requesting CLI help.
 

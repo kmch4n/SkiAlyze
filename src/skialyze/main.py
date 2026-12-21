@@ -1311,6 +1311,7 @@ def process_video(
     scan_progress = ScanProgress()
     current_frame = 0
     frames_written = 0
+    write_attempted = False
     best_score = -1
     best_frame = None
     best_frame_number = 0
@@ -1618,6 +1619,7 @@ def process_video(
                         transform=transform, ski_layer=ski_layer,
                     )
                     keep_best(latest_pose_analysis, output_frame, record.frame)
+                    write_attempted = True
                     out.write(output_frame)
                     frames_written += 1
                     if panorama is not None:
@@ -1689,6 +1691,7 @@ def process_video(
 
                     keep_best(latest_pose_analysis, output_frame, current_frame)
 
+                    write_attempted = True
                     out.write(output_frame)
                     frames_written += 1
 
@@ -1765,6 +1768,23 @@ def process_video(
         log_message(
             f"処理が中断されました ({frames_written} フレームまで出力): {output_dir}"
         )
+
+    # An early interrupt may legitimately leave no video. Once a write was
+    # attempted (even if it did not return), check the released writer's output.
+    if not interrupted or write_attempted:
+        output_size = (
+            os.path.getsize(output_video_path)
+            if os.path.isfile(output_video_path) else 0
+        )
+        if output_size == 0 or (not interrupted and frames_written == 0):
+            log_message(
+                "Error: annotated video was not produced "
+                f"(frames_written={frames_written}, file_bytes={output_size}, "
+                f"path={output_video_path})"
+            )
+            raise VideoOutputError(f"Annotated video was not produced: {output_video_path}")
+
+    if interrupted:
         raise ProcessingInterrupted(
             f"Interrupted after {frames_written} frames; partial outputs in {output_dir}"
         )
@@ -1774,18 +1794,6 @@ def process_video(
     minutes = elapsed_seconds // 60
     seconds = elapsed_seconds % 60
     elapsed_str = f"{minutes}分{seconds}秒" if minutes > 0 else f"{seconds}秒"
-
-    output_size = (
-        os.path.getsize(output_video_path)
-        if os.path.isfile(output_video_path) else 0
-    )
-    if frames_written == 0 or output_size == 0:
-        log_message(
-            "Error: annotated video was not produced "
-            f"(frames_written={frames_written}, file_bytes={output_size}, "
-            f"path={output_video_path})"
-        )
-        raise VideoOutputError(f"Annotated video was not produced: {output_video_path}")
 
     log_message(f"出力先: {output_dir}")
     log_message(f"処理が完了しました ({elapsed_str})")
