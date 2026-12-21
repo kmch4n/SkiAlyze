@@ -618,13 +618,23 @@ class ScanProgress:
     frames_decoded: int = 0
 
 
+def _log_failure(message: Callable[[], str]) -> None:
+    """Report a failure without replacing the exception already being handled."""
+    try:
+        log_message(message())
+    except BaseException:
+        # Even a secondary interrupt or exception from formatting must not
+        # replace the primary failure or abort the remaining releases.
+        pass
+
+
 def run_cleanup_steps(
     steps: List[Tuple[str, Callable[[], object]]],
     primary_error: Optional[BaseException],
 ) -> None:
     """Attempt every cleanup step even if an earlier one raises (#68).
 
-    Each failure is logged. The primary processing error, when present, is
+    Failure diagnostics are best-effort. The primary error, when present, is
     left to propagate unchanged; otherwise the first cleanup failure is
     raised after every step was attempted.
     """
@@ -633,9 +643,11 @@ def run_cleanup_steps(
         try:
             step()
         except BaseException as exc:
-            log_message(f"Error: cleanup failed: {name} ({type(exc).__name__}: {exc})")
             if first_error is None:
                 first_error = exc
+            _log_failure(
+                lambda: f"Error: cleanup failed: {name} ({type(exc).__name__}: {exc})"
+            )
     if primary_error is None and first_error is not None:
         raise first_error
 
@@ -1707,8 +1719,8 @@ def process_video(
                 where = "between the analysis and render passes"
             else:
                 where = "during setup"
-            log_message(
-                f"Error: processing failed {where} "
+            _log_failure(
+                lambda: f"Error: processing failed {where} "
                 f"({type(exc).__name__}: {exc}); partial outputs kept in {output_dir}"
             )
         raise
