@@ -209,6 +209,85 @@ class VideoRunOutcomeTest(_HarnessTest):
                                            target_mode="largest")
         self._assert_interrupted(backend, ctx.exception)
 
+    def _run_cli_with_interrupted_writer(
+        self, *, empty_output: bool, interrupt_before_or_during_write: str | None = None,
+        two_pass: bool = False,
+    ) -> None:
+        """Exercise the CLI and real finalization with a fault-injected writer."""
+        writer = MagicMock()
+        writer.isOpened.return_value = True
+        if interrupt_before_or_during_write == "during":
+            writer.write.side_effect = KeyboardInterrupt
+        finalized = []
+
+        def open_writer(output_path, *_args):
+            path = Path(output_path)
+
+            def release() -> None:
+                finalized.append(path)
+                if empty_output:
+                    path.touch()
+
+            writer.release.side_effect = release
+            return writer
+
+        first_pose = KeyboardInterrupt() if interrupt_before_or_during_write == "before" else []
+        backend = FakeBackend(
+            estimate_full_frame=MagicMock(side_effect=[first_pose, KeyboardInterrupt()]),
+        )
+        args = ["run.py", "clip.mp4", "--target-mode", "largest", "--video-format"]
+        args += (["portrait", "--stabilize"] if two_pass else
+                 ["source", "--fast", "--no-stabilize"])
+        with self.harness.video(backend, frame_count=3) as stack:
+            stack.enter_context(patch.object(video_module.cv2, "VideoWriter",
+                                             side_effect=open_writer))
+            stack.enter_context(patch.object(sys, "argv", args))
+            with self.assertRaises(SystemExit) as ctx:
+                runpy.run_path(str(REPO_ROOT / "run.py"), run_name="__main__")
+
+        before_write = interrupt_before_or_during_write == "before"
+        run, = self.harness.run_dirs()
+        output, = finalized
+        expected_name = "video_pose_portrait.mp4" if two_pass else "video_pose_fast.mp4"
+        self.assertEqual(output, run / expected_name)
+        self.assertEqual(len(self.harness.captures), 2 if two_pass else 1)
+        self.assertEqual(writer.write.call_count, 0 if before_write else 1)
+        writer.release.assert_called_once()
+        self.assertTrue(backend.closed)
+        self._assert_captures_released()
+        self.assertTrue((run / "video.mp4").is_file())
+        self.assertEqual(output.exists(), empty_output)
+        if empty_output:
+            self.assertEqual(output.stat().st_size, 0)
+        self.assertIn(INTERRUPT_MESSAGE, self._logs())
+        self.assertNotIn(COMPLETION_MESSAGE, self._logs())
+        failure = "Error: annotated video was not produced"
+        if before_write:
+            self.assertEqual(ctx.exception.code, 130)
+            self.assertNotIn(failure, self._logs())
+        else:
+            self.assertEqual(ctx.exception.code, 1)
+            self.assertIn(failure, self._logs())
+
+    def test_interrupt_with_missing_partial_video_exits_one(self):
+        self._run_cli_with_interrupted_writer(empty_output=False)
+
+    def test_interrupt_with_empty_partial_video_exits_one(self):
+        self._run_cli_with_interrupted_writer(empty_output=True)
+
+    def test_interrupt_inside_first_write_with_missing_output_exits_one(self):
+        self._run_cli_with_interrupted_writer(empty_output=False,
+                                              interrupt_before_or_during_write="during")
+
+    def test_render_pass_interrupt_inside_first_write_checks_output(self):
+        self._run_cli_with_interrupted_writer(
+            empty_output=False, interrupt_before_or_during_write="during", two_pass=True,
+        )
+
+    def test_interrupt_before_first_write_with_missing_output_exits_130(self):
+        self._run_cli_with_interrupted_writer(empty_output=False,
+                                              interrupt_before_or_during_write="before")
+
     def test_completed_run_logs_completion(self):
         backend = FakeBackend(estimate_full_frame=lambda f: [_scored_pose(f)])
         with self.harness.video(backend):
