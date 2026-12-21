@@ -32,6 +32,8 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 ```
 
+Install from `requirements.txt` rather than upgrading Setuptools separately: the current Deep SORT embedder requires `pkg_resources`, which Setuptools 82 removed.
+
 Put a video in `input/` and run:
 
 ```bash

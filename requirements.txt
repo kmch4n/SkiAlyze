@@ -10,7 +10,8 @@
 opencv-python>=4.7.0.68
 numpy>=1.23.5
 deep_sort_realtime>=1.3.2
-setuptools>=75.8.2
+# Deep SORT 1.3.2 imports pkg_resources, which Setuptools 82 removed (#99).
+setuptools>=75.8.2,<82
 ultralytics>=8.4.215
 tqdm>=4.66.0
 python-dotenv>=1.0.0

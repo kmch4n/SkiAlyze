@@ -201,6 +201,12 @@ Compatibility: `quantize` is not accepted by Ultralytics releases older than the
 
 Install a matching PyTorch and torchvision pair separately, then `requirements.txt` (OpenCV, NumPy, SciPy, Ultralytics, Deep SORT, tqdm, python-dotenv). SciPy (`>=1.10`, for `make_smoothing_spline`) is used only by `--ski-trajectory` and `--stabilize`. YOLOv8x detector weights are loaded from `models/yolov8x.pt` (no explicit auto-download setup in `load_yolo_model`); YOLO pose weights are downloaded into `models/` when absent. `sam3d` additionally needs `requirements-sam3d.txt`, a compatible `external/sam-3d-body/` checkout, CUDA and approved Hugging Face access. RTMW3D comparison needs `rtmlib` and ONNX Runtime. Detailed installation caveats: [../sam3d_setup.md](../sam3d_setup.md).
 
+### 6.1 Deep SORT embedder compatibility (DEP-01)
+
+**Observed before [#99](https://github.com/kmch4n/SkiAlyze/issues/99):** Deep SORT 1.3.2 imports `pkg_resources` when loading its MobileNet embedder. Setuptools 82 removed that module, but the requirements previously allowed 82 and later. Normal video and the `longest` pre-scan can therefore fail before processing any frames.
+
+**Required:** Keep Setuptools below 82 while the supported embedder needs `pkg_resources`. Both clean CPU CI lanes must import `MobileNetv2_Embedder` from the installed Deep SORT package after installing the runtime requirements and before the mocked suite. This check must not construct the embedder, use a GPU or download weights. Remove the upper bound only after verifying that the replacement upstream embedder imports without `pkg_resources`.
+
 ## 7. Compatibility rules
 
 Treat changes to default backend, thresholds, argument semantics, device fallback, environment parsing, input-path handling or supported model names as **public behavior changes**. Specify them first, then update tests, CLI help, `.env.example` and operational README docs. Changing a backend or angle coordinate system changes scoring comparability; see [pose-scoring.md](pose-scoring.md).

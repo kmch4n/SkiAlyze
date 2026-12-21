@@ -35,6 +35,8 @@ jobs:
         run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install runtime dependencies
         run: pip install -r requirements.txt
+      - name: Smoke-test the real Deep SORT MobileNet embedder import
+        run: python -c "from importlib.metadata import version; print('setuptools', version('setuptools'), 'deep-sort-realtime', version('deep-sort-realtime'), flush=True); from deep_sort_realtime.embedder.embedder_pytorch import MobileNetv2_Embedder; print(MobileNetv2_Embedder.__name__)"
       - name: Run unit tests
         env:
           SKIALYZE_DEVICE: cpu
@@ -74,6 +76,8 @@ jobs:
         run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install runtime dependencies
         run: pip install -r requirements.txt
+      - name: Smoke-test the real Deep SORT MobileNet embedder import
+        run: python -c "from importlib.metadata import version; print('setuptools', version('setuptools'), 'deep-sort-realtime', version('deep-sort-realtime'), flush=True); from deep_sort_realtime.embedder.embedder_pytorch import MobileNetv2_Embedder; print(MobileNetv2_Embedder.__name__)"
       - name: Run unit tests
         env:
           SKIALYZE_DEVICE: cpu
