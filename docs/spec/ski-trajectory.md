@@ -70,7 +70,10 @@ After pass 1 the whole clip is known. Each ski's tracked points are moved into t
 
 1. Split wherever consecutive samples are more than `0.5 s` apart; a curve never bridges a long dropout.
 2. Drop Hampel outliers: a sample whose x or y differs from the rolling median over `±0.25 s` by more than `3 × 1.4826 × MAD` (MAD floored at 1 px). This removes short left/right label swaps.
-3. Pieces with fewer than 6 remaining samples are dropped. Each remaining piece is fitted by a cubic smoothing spline on x(t) and y(t) separately with `λ = (SKIALYZE_SKI_SMOOTH_SEC × fps)⁴` (time in frames), and evaluated 4 times per frame for drawing.
+3. Split the surviving observations again at gaps strictly greater than `0.5 s`. An exact `0.5 s` gap remains connected, even after outlier rejection. Never interpolate across a larger gap in a trail, panorama, or stabilized chest path.
+4. Pieces with fewer than 6 remaining samples are dropped. Each remaining piece is fitted by a cubic smoothing spline on x(t) and y(t) separately with `λ = (SKIALYZE_SKI_SMOOTH_SEC × fps)⁴` (time in frames), and evaluated 4 times per frame for drawing.
+
+**Observed before [#98](https://github.com/kmch4n/SkiAlyze/issues/98):** rejecting the only observation bridging a dropout could leave the fit connected across more than `0.5 s`. **CPU acceptance:** a synthetic bridging outlier must leave two independently fitted runs and no interpolated samples in the gap. A gap of exactly `0.5 s` after rejection must still connect. This does not change flags, coordinate units, scores, model requirements, or output schemas.
 
 `λ` makes the smoothing a time scale that behaves the same at 30 and 60 fps and does not depend on image size. Keep it small: the spline attenuates a turn of frequency `f` by about `1/(1 + λ(2πf/fps)⁴)`. In the proof of concept, 0.22 s moved the drawn point 0.1–0.67 person heights off the boots at turn apexes, while 0.07 s removed nearly all frame-to-frame jitter with a median offset of 0.014–0.022 person heights (§9). The spline follows the data; it does not force arcs.
 
