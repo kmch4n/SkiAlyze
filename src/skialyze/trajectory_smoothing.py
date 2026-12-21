@@ -9,7 +9,7 @@ smoothed over time with both past and future samples:
    spline never bridges a long dropout.
 2. Remove outliers with a Hampel filter (rolling median +- k * MAD), which
    drops short spikes such as left/right label swaps.
-3. Fit a cubic smoothing spline to x(t) and y(t) separately.
+3. Recheck surviving samples for gaps before fitting a cubic smoothing spline to x(t) and y(t) separately.
 
 The spline strength is expressed as a time scale ``smooth_sec``: the
 equivalent-kernel half-width of a smoothing spline with one sample per
@@ -51,8 +51,12 @@ def split_on_gaps(samples: Sequence[Sample], max_gap_frames: float) -> List[np.n
     if not samples:
         return []
     arr = np.array(sorted(samples), float)
+    return _split_sorted_array(arr, max_gap_frames)
+
+
+def _split_sorted_array(arr: np.ndarray, max_gap_frames: float) -> List[np.ndarray]:
     cuts = np.nonzero(np.diff(arr[:, 0]) > max_gap_frames)[0] + 1
-    return [p for p in np.split(arr, cuts)]
+    return list(np.split(arr, cuts))
 
 
 def hampel_keep(arr: np.ndarray, half_window: float, k: float = 3.0,
@@ -83,7 +87,8 @@ def smooth_trajectory(samples: Sequence[Sample], fps: float, smooth_sec: float =
     """Smooth one side's samples (one segment and one person) into pieces."""
     pieces: List[SmoothPiece] = []
     lam = (smooth_sec * fps) ** 4 if smooth_sec > 0 else 0.0
-    for arr in split_on_gaps(samples, max_gap_sec * fps):
+    max_gap_frames = max_gap_sec * fps
+    for arr in split_on_gaps(samples, max_gap_frames):
         if len(arr) < 6:
             continue
         keep = hampel_keep(arr, max(2.0, hampel_sec * fps))
@@ -91,18 +96,24 @@ def smooth_trajectory(samples: Sequence[Sample], fps: float, smooth_sec: float =
         # make_smoothing_spline needs strictly increasing, distinct times.
         if len(kept) < 6 or np.any(np.diff(kept[:, 0]) <= 0):
             continue
-        t = kept[:, 0]
-        dense_t = np.linspace(t[0], t[-1], (len(t) - 1) * upsample + 1)
-        if lam > 0:
-            fx = make_smoothing_spline(t, kept[:, 1], lam=lam)
-            fy = make_smoothing_spline(t, kept[:, 2], lam=lam)
-            dense = np.stack([fx(dense_t), fy(dense_t)], axis=1)
-            at_frames = np.stack([fx(t), fy(t)], axis=1)
-        else:
-            dense = np.stack([np.interp(dense_t, t, kept[:, 1]),
-                              np.interp(dense_t, t, kept[:, 2])], axis=1)
-            at_frames = kept[:, 1:]
-        pieces.append(SmoothPiece(dense_t, dense, t, at_frames, int((~keep).sum())))
+        outliers = int((~keep).sum())
+        for part in _split_sorted_array(kept, max_gap_frames):
+            if len(part) < 6:
+                continue
+            t = part[:, 0]
+            dense_t = np.linspace(t[0], t[-1], (len(t) - 1) * upsample + 1)
+            if lam > 0:
+                fx = make_smoothing_spline(t, part[:, 1], lam=lam)
+                fy = make_smoothing_spline(t, part[:, 2], lam=lam)
+                dense = np.stack([fx(dense_t), fy(dense_t)], axis=1)
+                at_frames = np.stack([fx(t), fy(t)], axis=1)
+            else:
+                dense = np.stack([np.interp(dense_t, t, part[:, 1]),
+                                  np.interp(dense_t, t, part[:, 2])], axis=1)
+                at_frames = part[:, 1:]
+            pieces.append(SmoothPiece(dense_t, dense, t, at_frames, outliers))
+            # Count this original group's rejected samples only once.
+            outliers = 0
     return pieces
 
 
