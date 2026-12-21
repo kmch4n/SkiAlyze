@@ -339,6 +339,53 @@ class VideoCleanupAndStageLogTest(_HarnessTest):
         self.assertIn("CUDA cache clear failed", self._logs())
         self.assertNotIn(COMPLETION_MESSAGE, self._logs())
 
+    def test_failed_cleanup_diagnostic_preserves_first_error_and_releases(self):
+        for formatting_fails in (False, True):
+            with self.subTest(formatting_fails=formatting_fails):
+                class UnformattableError(RuntimeError):
+                    def __str__(self):
+                        raise ValueError("formatting failed")
+
+                first = UnformattableError() if formatting_fails else RuntimeError("release failed")
+                later = MagicMock(side_effect=RuntimeError("later release failed"))
+                last = MagicMock()
+                with patch.object(video_module, "log_message", side_effect=BrokenPipeError):
+                    with self.assertRaises(RuntimeError) as ctx:
+                        video_module.run_cleanup_steps([
+                            ("first", MagicMock(side_effect=first)),
+                            ("later", later),
+                            ("last", last),
+                        ], None)
+                self.assertIs(ctx.exception, first)
+                later.assert_called_once_with()
+                last.assert_called_once_with()
+
+    def test_failed_stage_and_cleanup_diagnostics_preserve_render_error(self):
+        primary = RuntimeError("render failed")
+        backend = FakeBackend(estimate_full_frame=_fail_on_call(2, primary))
+
+        def failing_release(capture):
+            capture.released = True
+            raise RuntimeError("capture release failed")
+
+        def failing_diagnostics(message):
+            if message.startswith("Error:"):
+                raise BrokenPipeError("stdout closed")
+            self.harness.logs.append(message)
+
+        with self._video(backend, frame_count=3) as stack:
+            stack.enter_context(patch("tests.fakes.FakeCapture.release", failing_release))
+            stack.enter_context(patch.object(
+                video_module, "log_message", side_effect=failing_diagnostics))
+            with self.assertRaises(RuntimeError) as ctx:
+                video_module.process_video(video_file="clip.mp4", fast_mode=True,
+                                           target_mode="largest")
+        self.assertIs(ctx.exception, primary)
+        self._assert_captures_released()
+        self._assert_writer_released()
+        self.assertTrue(backend.closed)
+        self.assertNotIn(COMPLETION_MESSAGE, self._logs())
+
     def test_setup_failure_log_names_the_setup_stage(self):
         backend = FakeBackend()
         with self._video(backend, frame_count=3, load_yolo_model=MagicMock(
