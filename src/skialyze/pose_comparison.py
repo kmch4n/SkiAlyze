@@ -114,24 +114,25 @@ def _load_samples(input_path: Path, indices: list[int]):
         return [(0, frame)]
 
     cap = cv2.VideoCapture(str(input_path))
-    if not cap.isOpened():
-        raise ComparisonInputError(f"Could not open video: {input_path}")
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    if not indices:
-        indices = frame_indices(total, 3)
-    samples = []
-    for index in indices:
-        if index < 0 or index >= total:
-            cap.release()
-            raise ComparisonInputError(f"Frame {index} is outside 0..{total - 1}")
-        cap.set(cv2.CAP_PROP_POS_FRAMES, index)
-        ok, frame = cap.read()
-        if not ok:
-            cap.release()
-            raise ComparisonInputError(f"Could not read frame {index}")
-        samples.append((index, frame))
-    cap.release()
-    return samples
+    try:
+        if not cap.isOpened():
+            raise ComparisonInputError(f"Could not open video: {input_path}")
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if not indices:
+            indices = frame_indices(total, 3)
+        samples = []
+        for index in indices:
+            if index < 0 or index >= total:
+                raise ComparisonInputError(f"Frame {index} is outside 0..{total - 1}")
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+                raise ComparisonInputError(f"Could not seek to frame {index}")
+            ok, frame = cap.read()
+            if not ok:
+                raise ComparisonInputError(f"Could not read frame {index}")
+            samples.append((index, frame))
+        return samples
+    finally:
+        cap.release()
 
 
 def _make_backend(name: str, device, use_gpu: bool, device_str: str):
