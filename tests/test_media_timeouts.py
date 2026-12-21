@@ -179,6 +179,32 @@ class DecodeTest(unittest.TestCase):
         self.assertEqual(list(target.iterdir()), [])
         self.assertEqual(self._prepare(_decode_script(2)).frame_count, 2)
 
+    def test_post_launch_setup_failure_reaps_child_and_leaves_staging_reusable(self):
+        target = self.staging / "prep"
+        target.mkdir(parents=True)
+        recorder = _ChildRecorder(STALL)
+        failure = RuntimeError("injected watchdog startup failure")
+        with patch.object(decode_module, "source_frame_pts", return_value=[0, 512]), \
+                patch.object(decode_module.subprocess, "Popen", recorder.popen), \
+                patch.object(decode_module, "_InactivityWatchdog", side_effect=failure), \
+                self.assertRaises(RuntimeError) as ctx:
+            try:
+                decode_preparation(Path("unused.mp4"), self.probe, TOOLS, target, SHORT)
+            finally:
+                for child in recorder.children:
+                    try:
+                        self.assertIsNotNone(child.poll(), "child was not reaped")
+                        self.assertTrue(child.stdout.closed)
+                        self.assertTrue(child.stderr.closed)
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait()
+        self.assertIs(ctx.exception, failure)
+        self.assertEqual(len(recorder.children), 1)
+        self.assertEqual(list(target.iterdir()), [])
+        self.assertEqual(self._prepare(_decode_script(2)).frame_count, 2)
+
     def test_abort_failure_does_not_mask_timeout_or_prevent_retry(self):
         target = self.staging / "prep"
         target.mkdir(parents=True)

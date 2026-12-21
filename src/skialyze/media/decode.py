@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
 
 import cv2
 import numpy as np
@@ -370,13 +370,43 @@ class _DecodeSession:
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        assert self._process.stdout is not None
-        assert self._process.stderr is not None
-        self._reader = threading.Thread(target=self._drain, daemon=True)
-        self._reader.start()
-        self._watchdog = _InactivityWatchdog(
-            self._process, inactivity_timeout_s, "decoder"
-        )
+        reader: Optional[threading.Thread] = None
+        try:
+            assert self._process.stdout is not None
+            assert self._process.stderr is not None
+            reader = threading.Thread(target=self._drain, daemon=True)
+            self._reader = reader
+            reader.start()
+            self._watchdog = _InactivityWatchdog(
+                self._process, inactivity_timeout_s, "decoder"
+            )
+        except BaseException as primary:
+            self._discard_failed_setup(reader, primary)
+            raise
+
+    def _discard_failed_setup(
+        self, reader: Optional[threading.Thread], primary: BaseException
+    ) -> None:
+        """Release post-launch resources even if the constructor cannot return."""
+        process = self._process
+
+        def attempt(action: Callable[[], object]) -> None:
+            try:
+                action()
+            except BaseException as secondary:
+                primary.add_note(
+                    f"Decoder setup cleanup failed ({type(secondary).__name__})."
+                )
+
+        if process.poll() is None:
+            attempt(process.kill)
+        attempt(lambda: process.wait(timeout=5))
+        if process.stdout is not None:
+            attempt(process.stdout.close)
+        if reader is not None and reader.ident is not None:
+            attempt(lambda: reader.join(timeout=5))
+        if process.stderr is not None and (reader is None or not reader.is_alive()):
+            attempt(process.stderr.close)
 
     def _drain(self) -> None:
         for line in iter(self._process.stderr.readline, b""):
